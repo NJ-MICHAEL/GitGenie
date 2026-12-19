@@ -1,3 +1,5 @@
+<img src="icon.svg" alt="GenieDesk jeweled bottle" width="96">
+
 # GenieDesk
 
 GenieDesk helps one person follow their public GitHub issues across repositories. See unread replies, closures, reopenings, and new releases in one dashboard. Marking an item read only changes the local SQLite database.

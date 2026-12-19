@@ -1008,30 +1008,44 @@ def worker():
         SYNC_WAKE.wait(max(INTERVAL, delay))
 
 CSS = """
-:root{color-scheme:light dark;--bg:#f4f6fa;--card:#fff;
---text:#172033;--muted:#687589;--border:#dbe1e8;
+:root{color-scheme:light dark;--bg:#f7f5fb;--card:#fff;--accent:#7634aa;--gold:#ffd990;
+--text:#261934;--muted:#695c77;--border:#e4dded;
 --green:#16834b;--purple:#8250df}
 @media(prefers-color-scheme:dark){
-:root{--bg:#0d1117;--card:#161b22;--text:#e6edf3;
---muted:#8b949e;--border:#30363d;--green:#3fb950;
+:root{--bg:#130f1e;--card:#20192e;--text:#f6efff;--accent:#dbadff;
+--muted:#bfb1cf;--border:#3e3152;--green:#3fb950;
 --purple:#bc8cff}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);
 font:15px system-ui,sans-serif}
 main{max-width:1200px;margin:auto;padding:28px}
 header{display:flex;justify-content:space-between;
-align-items:center;flex-wrap:wrap;gap:15px}
+align-items:center;flex-wrap:wrap;gap:15px;
+background:linear-gradient(110deg,#1c1138,#3f1d59 70%,#54244f);
+padding:22px 26px;border-radius:20px;color:white}
+header small,header .muted{color:#e9d9fa}
+header h1{letter-spacing:-1.1px;line-height:1.2}
+header h1 span{color:var(--gold)}
+header small{display:block;margin-top:5px}
 h1{font-size:30px;margin:0}
 .brand{display:flex;align-items:center;gap:15px}
-.brand img{width:64px;height:64px;
+.brand img{width:76px;height:76px;
 border-radius:15px;flex-shrink:0}
 @media(max-width:600px){
-.brand img{width:48px;height:48px}
+header{padding:16px;gap:12px}
+.brand img{width:56px;height:56px}
 .brand h1{font-size:25px}}
 h2{font-size:18px;margin:28px 0 12px}
 small,.muted{color:var(--muted)}
 .stats{display:grid;grid-template-columns:
-repeat(auto-fit,minmax(140px,1fr));gap:12px;margin:25px 0}
+repeat(auto-fit,minmax(140px,1fr));gap:12px;margin:22px 0}
+@media(max-width:600px){
+.stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.stat-link:last-child{grid-column:1/-1}
+.syncbar{flex-wrap:wrap}
+.issue,.meta,.repository-row{overflow-wrap:anywhere}
+input,select{max-width:100%;min-width:0}
+}
 .stat,article{background:var(--card);
 border:1px solid var(--border);border-radius:12px;padding:18px}
 .stat strong{display:block;font-size:30px;margin-top:5px}
@@ -1059,12 +1073,12 @@ transition:transform .15s,border-color .15s,box-shadow .15s
 }
 .stat-link:hover{
 text-decoration:none;
-border-color:var(--green);
+border-color:var(--accent);
 transform:translateY(-3px);
 box-shadow:0 5px 15px rgba(0,0,0,.10)
 }
 .stat-link:focus-visible{
-outline:2px solid var(--green);
+outline:2px solid var(--accent);
 outline-offset:3px
 }
 .tile-arrow{
@@ -1075,7 +1089,7 @@ color:var(--muted);
 font-size:18px
 }
 .stat-link:hover .tile-arrow{
-color:var(--green)
+color:var(--accent)
 }
 .repository-row{
 display:flex;
@@ -1087,7 +1101,7 @@ padding:14px 0;
 border-top:1px solid var(--border)
 }
 .repository-row:hover{
-color:var(--green);
+color:var(--accent);
 text-decoration:none
 }
 #issues,#repositories,#issue-activity,#repository-releases{
@@ -1106,7 +1120,7 @@ margin-top:14px;padding-top:12px}
 .unread-tag,.reply-needed{display:inline-block;
 font-size:12px;font-weight:650;padding:5px 9px;
 border-radius:8px;margin:0 6px 8px 0}
-.unread-tag{background:#1f6feb;color:white}
+.unread-tag{background:#77399e;color:white}
 .reply-needed{border:1px solid #d29922;
 color:#d29922}
 details{margin:7px 0}
@@ -1119,15 +1133,15 @@ background:var(--bg);font-size:13px}
 margin-left:8px}
 .comment-body{margin:8px 0;white-space:pre-wrap;
 overflow-wrap:anywhere;line-height:1.5}
-.comment-link{color:var(--green);font-size:12px}
+.comment-link{color:var(--accent);font-size:12px}
 .read-form{margin:8px 0 0}
 .read-button{font-size:12px;padding:7px 12px}
 .syncbar{display:flex;align-items:center;
 gap:14px;flex-wrap:wrap;margin-top:12px}
 .syncbar form{margin:0}
-.sync-button{background:#238636;color:white;
-border-color:#238636;font-weight:650}
-.sync-button:hover{background:#2ea043}
+.sync-button{background:#7134a5;color:white;
+border-color:#7134a5;font-weight:650}
+.sync-button:hover{background:#592584}
 .warning{padding:15px;border:1px solid #d29922;border-radius:8px}
 footer{margin-top:30px;color:var(--muted);font-size:12px}
 @media(max-width:600px){main{padding:15px}}
@@ -1196,10 +1210,10 @@ def render(params):
         '<meta charset="utf-8">',
         '<meta name="viewport" content="width=device-width,initial-scale=1">',
         ('<meta http-equiv="refresh" content="3">' if active else ''),
-        '<link rel="icon" type="image/svg+xml" href="/icon.svg">',
+        '<link rel="icon" type="image/svg+xml" href="/icon.svg?v=2">',
         '<title>GenieDesk</title><style>', CSS,
         '</style></head><body><main>',
-        '<header><div class="brand"><img src="/icon.svg" alt="GenieDesk logo"><div><h1>GenieDesk</h1>',
+        '<header><div class="brand"><img src="/icon.svg?v=2" alt=""><div><h1>Genie<span>Desk</span></h1>',
         f'<small>Personal GitHub tracker · @{escape(USER)}</small>',
         '</div></div><div class="muted">',
         'Last sync: ' + escape(cache.get("last_sync", "Pending")),

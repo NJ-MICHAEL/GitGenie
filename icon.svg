@@ -1,6 +1,44 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-<rect width="128" height="128" rx="30" fill="#201841"/>
-<path d="M31 68C15 50 7 77 35 81M30 65H87L114 49Q104 74 86 79Q79 95 55 94Q34 93 30 65M44 103H76" fill="#f8c875" stroke="#f8c875" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
-<path d="M43 54H72M58 51C84 32 38 39 62 18" fill="none" stroke="#9cebdd" stroke-width="8" stroke-linecap="round"/>
-<path d="M93 12L97 25L110 29L97 33L93 46L89 33L76 29L89 25Z" fill="#fff"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="512" height="512" role="img" aria-labelledby="title">
+  <title id="title">GenieDesk jeweled bottle</title>
+  <defs>
+    <radialGradient id="sky" cx=".47" cy=".42" r=".72">
+      <stop stop-color="#562673"/><stop offset="1" stop-color="#160e32"/>
+    </radialGradient>
+    <linearGradient id="glass">
+      <stop stop-color="#77216b"/><stop offset=".28" stop-color="#fb5da6"/>
+      <stop offset=".43" stop-color="#ff9dc2"/><stop offset=".7" stop-color="#de3984"/>
+      <stop offset="1" stop-color="#81175e"/>
+    </linearGradient>
+    <linearGradient id="gold">
+      <stop stop-color="#e49745"/><stop offset=".38" stop-color="#fff2ac"/>
+      <stop offset=".68" stop-color="#ffd379"/><stop offset="1" stop-color="#e58b37"/>
+    </linearGradient>
+    <radialGradient id="violet" cx=".36" cy=".24" r=".8">
+      <stop stop-color="#ba7aff"/><stop offset=".52" stop-color="#7232bd"/>
+      <stop offset="1" stop-color="#371564"/>
+    </radialGradient>
+    <style>
+      @media (max-width: 32px) {
+        .detail { display: none }
+      }
+    </style>
+  </defs>
+  <rect width="128" height="128" rx="29" fill="url(#sky)"/>
+  <path fill="#fff1ad" d="M30 32Q31 42 40 43Q31 44 30 54Q29 44 20 43Q29 42 30 32M97 15Q98 22 105 23Q98 24 97 31Q96 24 89 23Q96 22 97 15"/>
+  <g stroke="url(#gold)" stroke-width="2.7" stroke-linejoin="round">
+    <path fill="url(#glass)" d="M49 20Q46 17 49 14Q64 5 79 14Q82 17 79 20L73 25Q68 43 76 54L88 63H40L52 54Q60 43 55 25Z"/>
+    <path fill="#562190" d="M47 17Q64 13 81 17Q79 22 73 25H55Q49 22 47 17Z"/>
+    <path fill="url(#violet)" d="M42 99Q45 108 37 112Q34 116 43 117H85Q94 116 91 112Q83 108 86 99Z"/>
+    <path fill="url(#violet)" d="M64 56C43 56 22 64 22 81S40 105 64 105S106 98 106 81S85 56 64 56Z"/>
+    <path fill="url(#glass)" d="M23 76Q64 66 105 76Q108 83 104 89Q64 99 24 89Q20 83 23 76Z"/>
+    <path fill="#562190" d="M52 50Q64 47 76 50L78 55Q64 52 50 55Z"/>
+    <path class="detail" fill="#4a206e" d="M47 73L55 82L47 92L39 82ZM81 73L89 82L81 92L73 82Z"/>
+    <path fill="#24bcb9" d="M64 67L76 82L64 97L52 82Z"/>
+  </g>
+  <path fill="#edfff6" d="M64 73L68 81L64 90L60 81Z"/>
+  <path class="detail" fill="none" stroke="#ffdb83" stroke-width="2.5" stroke-linecap="round" d="M49 111H79M41 67L48 62L53 67L64 59L75 67L80 62L87 67M60 30L60 41"/>
+  <g class="detail" fill="#ffec9a">
+    <circle cx="31" cy="82" r="3"/><circle cx="97" cy="82" r="3"/>
+    <circle cx="47" cy="82" r="2.5"/><circle cx="81" cy="82" r="2.5"/>
+  </g>
 </svg>
