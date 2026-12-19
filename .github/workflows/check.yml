@@ -57,6 +57,7 @@ jobs:
             if curl -fsS http://127.0.0.1:8789/health; then break; fi
             sleep 1
           done
+          echo
           code=$(docker logs gitgenie-browser-check 2>&1 | sed -n 's/^GitGenie setup code: //p')
           test -n "$code"
           echo "::add-mask::$code"

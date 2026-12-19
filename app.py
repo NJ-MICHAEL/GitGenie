@@ -49,8 +49,8 @@ def cookie_value(header, name):
     return value if re.fullmatch(r"[A-Za-z0-9_-]{43}", value) else ""
 
 
-def cookie_header(name, token, age):
-    return f"{name}={token}; Path=/; Max-Age={age}; Secure; HttpOnly; SameSite=Strict"
+def cookie_header(name, token, age, secure=True):
+    return f"{name}={token}; Path=/; Max-Age={age}; " + ("Secure; " if secure else "") + "HttpOnly; SameSite=Strict"
 
 
 def session_key(token):
@@ -1559,8 +1559,21 @@ def form_page(title, content):
 
 
 class Handler(BaseHTTPRequestHandler):
+    def local_cookie_mode(self):
+        # Direct loopback or SSH tunnel. A reverse proxy should preserve Host
+        # and forward X-Forwarded-Proto; all proxied/non-loopback hosts use Secure cookies.
+        host = self.headers.get("Host", "").lower()
+        forwarded = self.headers.get("X-Forwarded-Proto", "") or self.headers.get("Forwarded", "")
+        return not forwarded and bool(re.fullmatch(r"(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]+)?", host))
+
+    def cookie_name(self, name):
+        return name.removeprefix("__Host-") + "-loopback" if self.local_cookie_mode() else name
+
     def cookie(self, name):
-        return cookie_value(self.headers.get("Cookie", ""), name)
+        return cookie_value(self.headers.get("Cookie", ""), self.cookie_name(name))
+
+    def set_cookie(self, name, token, age):
+        return cookie_header(self.cookie_name(name), token, age, secure=not self.local_cookie_mode())
 
     def redirect(self, location, cookies=()):
         self.send_response(303)
@@ -1597,7 +1610,7 @@ class Handler(BaseHTTPRequestHandler):
                    '<label for="username">Username</label><input id="username" name="username" value="admin" autocomplete="username" required maxlength="40">'
                    '<label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required maxlength="128">'
                    '<button type="submit">Sign in</button></form>')
-        headers = [("Set-Cookie", cookie_header(LOGIN_COOKIE, nonce, 600))]
+        headers = [("Set-Cookie", self.set_cookie(LOGIN_COOKIE, nonce, 600))]
         if status == 429:
             headers.append(("Retry-After", "60"))
         self.respond(form_page("Sign in", content), "text/html; charset=utf-8", status, headers)
@@ -1612,8 +1625,8 @@ class Handler(BaseHTTPRequestHandler):
             result = verify_login(fields.get("username", [""])[0], fields.get("password", [""])[0])
             if result == "ok":
                 token = start_session()
-                self.redirect("/", [cookie_header(SESSION_COOKIE, token, SESSION_TTL),
-                                    cookie_header(LOGIN_COOKIE, "", 0)])
+                self.redirect("/", [self.set_cookie(SESSION_COOKIE, token, SESSION_TTL),
+                                    self.set_cookie(LOGIN_COOKIE, "", 0)])
             else:
                 self.login_page("Too many attempts. Try again in one minute." if result == "limited" else
                                 "Incorrect username or password.", 429 if result == "limited" else 401)
@@ -1667,7 +1680,7 @@ class Handler(BaseHTTPRequestHandler):
             if password_changed:
                 SESSIONS.clear()
                 CSRF_TOKEN = secrets.token_urlsafe(32)
-                self.redirect("/login", [cookie_header(SESSION_COOKIE, "", 0)])
+                self.redirect("/login", [self.set_cookie(SESSION_COOKIE, "", 0)])
                 return
             self.redirect("/settings?saved=1")
 
@@ -1804,7 +1817,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/logout" and SETTINGS is not None:
             with SESSION_LOCK:
                 SESSIONS.pop(session_key(self.cookie(SESSION_COOKIE)), None)
-            self.redirect("/login", [cookie_header(SESSION_COOKIE, "", 0)])
+            self.redirect("/login", [self.set_cookie(SESSION_COOKIE, "", 0)])
             return
         if self.path in ("/login", "/settings", "/logout"):
             self.send_error(404)

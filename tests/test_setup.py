@@ -30,11 +30,15 @@ class Setup(unittest.TestCase):
                            confirm="example-test-pass", csrf=app.CSRF_TOKEN)
         app.bootstrap()
 
-    def request(self, path="/", form=None, password=None, cookie=""):
+    def request(self, path="/", form=None, password=None, cookie="", host="", forwarded=""):
         method = "GET" if form is None else "POST"
         body = urlencode(form or {})
         headers = [f"{method} {path} HTTP/1.0", f"Content-Length: {len(body)}",
                    "Content-Type: application/x-www-form-urlencoded"]
+        if host:
+            headers.append("Host: " + host)
+        if forwarded:
+            headers.append("X-Forwarded-Proto: " + forwarded)
         if cookie:
             headers.append("Cookie: " + cookie)
         if password:
@@ -117,6 +121,22 @@ class Setup(unittest.TestCase):
         cookie = self.session()
         with patch.object(app.time, "monotonic", return_value=app.time.monotonic() + app.SESSION_TTL + 1):
             self.assertIn(b"Location: /login", self.request(cookie=cookie))
+
+    def test_loopback_cookie_scope(self):
+        self.request("/setup", self.fields)
+        local = self.request("/login", host="127.0.0.1:8789")
+        self.assertIn(b"Set-Cookie: gitgenie-login-loopback=", local)
+        self.assertNotIn(b"; Secure;", local)
+        nonce = re.search(rb"gitgenie-login-loopback=([A-Za-z0-9_-]+);", local)[1].decode()
+        response = self.request("/login", {"nonce": nonce, "username": "admin", "password": self.fields["password"]},
+                                cookie="gitgenie-login-loopback=" + nonce, host="127.0.0.1:8789")
+        self.assertIn(b"Set-Cookie: gitgenie-loopback=", response)
+        token = re.search(rb"gitgenie-loopback=([A-Za-z0-9_-]+);", response)[1].decode()
+        self.assertIn(b"Open issues", self.request(cookie="gitgenie-loopback=" + token, host="127.0.0.1:8789"))
+        self.assertIn(b"Location: /login", self.request(cookie="gitgenie-loopback=" + token, host="example.test"))
+        proxied = self.request("/login", host="127.0.0.1:8789", forwarded="https")
+        self.assertIn(b"Set-Cookie: __Host-gitgenie-login=", proxied)
+        self.assertIn(b"; Secure; HttpOnly;", proxied)
 
     def test_settings_and_password_rotation(self):
         self.request("/setup", self.fields)

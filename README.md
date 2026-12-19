@@ -25,11 +25,11 @@ docker compose logs gitgenie
 
 The first successful scan marks historical replies and releases as read. Check the last sync and warnings in the header. The health endpoint only confirms the web service responds.
 
-For a remote Docker host, run `ssh -N -L 8789:127.0.0.1:8789 user@host` on your computer, replacing user and host with your SSH login. Open the same local URL. Keep the default loopback binding. Use a trusted HTTPS reverse proxy outside the host, or the loopback SSH tunnel above. The browser login uses secure, host-only cookies; direct HTTP on a LAN address is unsupported. Anyone with the latest code and access to an unconfigured instance can set it up. A restart before setup generates a new code.
+For a remote Docker host, run `ssh -N -L 8789:127.0.0.1:8789 user@host` on your computer, replacing user and host with your SSH login. Open the same local URL. Keep the default loopback binding. Use a trusted HTTPS reverse proxy outside the host, or the loopback SSH tunnel above. For HTTPS, configure the reverse proxy to preserve the original Host and forward X-Forwarded-Proto. Direct HTTP on a LAN address is unsupported. Anyone with the latest code and access to an unconfigured instance can set it up. A restart before setup generates a new code.
 
 ## Sign-in and settings
 
-Sign in as `admin` with the existing dashboard password. Session cookies are HttpOnly, Secure and SameSite=Strict; sessions expire after 12 hours or a container restart. Five failed sign-in attempts within one minute temporarily throttle further attempts. Sign out to end your session. Settings requires your current password to make changes. Change the sync interval, additional release repositories, repository exclusions, GitHub token or password. The old token is never displayed. Changing the dashboard password invalidates every session. GitHub account changes require a fresh database.
+Sign in as `admin` with the existing dashboard password. Session cookies are host-only, HttpOnly and SameSite=Strict, and Secure for HTTPS/non-loopback hosts. Direct localhost or loopback SSH-tunnel access uses separate local-only cookie names for HTTP compatibility; sessions expire after 12 hours or a container restart. Five failed sign-in attempts within one minute temporarily throttle further attempts. Sign out to end your session. Settings requires your current password to make changes. Change the sync interval, additional release repositories, repository exclusions, GitHub token or password. The old token is never displayed. Changing the dashboard password invalidates every session. GitHub account changes require a fresh database.
 
 ## Upgrading from GenieDesk
 

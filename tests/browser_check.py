@@ -29,7 +29,12 @@ def exercise(url, code, pw):
     expect(page.locator("h2")).to_have_text("Sign in")
     page.fill("#password", password)
     page.click("button[type=submit]")
-    expect(page.locator(".inbox>h2")).to_have_text("Open issues")
+    try:
+        expect(page.locator(".inbox>h2")).to_have_text("Open issues")
+    except AssertionError:
+        print("Login diagnostic:", page.url, page.locator('[role="alert"]').all_text_contents(),
+              [(c["name"], c["secure"]) for c in page.context.cookies()])
+        raise
     for width in (375, 1280):
         page.set_viewport_size({"width": width, "height": 850})
         for key in ("unread", "closed", "all", "repos", "activity", "releases", "submitted", "incoming", "pulls", "open"):
