@@ -46,16 +46,16 @@ jobs:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ghcr.io/njmike73/gitgenie:${{ steps.version.outputs.version }}
+          tags: ghcr.io/nj-michael/gitgenie:${{ steps.version.outputs.version }}
           labels: |
-            org.opencontainers.image.source=https://github.com/njmike73/GitGenie
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.version=${{ steps.version.outputs.version }}
             org.opencontainers.image.licenses=MIT
       - name: Verify published platforms
-        run: docker buildx imagetools inspect ghcr.io/njmike73/gitgenie:${{ steps.version.outputs.version }}
+        run: docker buildx imagetools inspect ghcr.io/nj-michael/gitgenie:${{ steps.version.outputs.version }}
       - name: Smoke-test both published architectures
         env:
-          IMAGE: ghcr.io/njmike73/gitgenie:${{ steps.version.outputs.version }}
+          IMAGE: ghcr.io/nj-michael/gitgenie:${{ steps.version.outputs.version }}
         run: |
           for arch in amd64 arm64; do
             docker run --rm -d --platform "linux/$arch" --name gitgenie-smoke -p 127.0.0.1:8789:8789 "$IMAGE"
