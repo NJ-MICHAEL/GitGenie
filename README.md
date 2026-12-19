@@ -31,10 +31,6 @@ For a remote Docker host, run `ssh -N -L 8789:127.0.0.1:8789 user@host` on your 
 
 Sign in as `admin` with the existing dashboard password. Session cookies are host-only, HttpOnly and SameSite=Strict, and Secure for HTTPS/non-loopback hosts. Direct localhost or loopback SSH-tunnel access uses separate local-only cookie names for HTTP compatibility; sessions expire after 12 hours or a container restart. Five failed sign-in attempts within one minute temporarily throttle further attempts. Sign out to end your session. Settings requires your current password to make changes. Change the sync interval, additional release repositories, repository exclusions, GitHub token or password. The old token is never displayed. Changing the dashboard password invalidates every session. GitHub account changes require a fresh database.
 
-## Upgrading GitGenie
-
-Back up both persistent volumes before upgrading. Keep the existing Compose project name and volume mappings so your settings and database are preserved.
-
 ## Storage and recovery
 
 The `desk_data` volume contains the SQLite database. The desk_config volume contains settings.json including the GitHub token in plaintext and a salted dashboard password verifier. Protect this volume and encrypt backups. Keep configuration out of source control. Stop the service before backing up or restoring both volumes together. Running docker compose down retains volumes. Adding -v deletes them.
