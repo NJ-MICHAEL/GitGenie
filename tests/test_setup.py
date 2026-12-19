@@ -1,4 +1,7 @@
 import base64
+import re
+import secrets
+import threading
 import io
 import tempfile
 import unittest
@@ -16,7 +19,9 @@ class Setup(unittest.TestCase):
         self.enterContext(patch.dict(app.os.environ, {}))
         self.enterContext(patch.object(onboarding, "CONFIG", root / "config/settings.json"))
         self.enterContext(patch.multiple(app, USER="", SETTINGS=None, PENDING=False,
-                                        DB=str(root / "data/desk.db"), INTERVAL=14400))
+                                        DB=str(root / "data/desk.db"), INTERVAL=14400,
+                                        CSRF_TOKEN=secrets.token_urlsafe(32), SESSIONS={}, LOGIN_FAILURES=[],
+                                        SYNC_WAKE=threading.Event()))
         self.enterContext(patch("builtins.print"))
         self.thread = self.enterContext(patch.object(app.threading, "Thread"))
         self.check = self.enterContext(patch.object(onboarding, "check_github"))
@@ -25,11 +30,13 @@ class Setup(unittest.TestCase):
                            confirm="example-test-pass", csrf=app.CSRF_TOKEN)
         app.bootstrap()
 
-    def request(self, path="/", form=None, password=None):
+    def request(self, path="/", form=None, password=None, cookie=""):
         method = "GET" if form is None else "POST"
         body = urlencode(form or {})
         headers = [f"{method} {path} HTTP/1.0", f"Content-Length: {len(body)}",
                    "Content-Type: application/x-www-form-urlencoded"]
+        if cookie:
+            headers.append("Cookie: " + cookie)
         if password:
             headers.append("Authorization: Basic " + base64.b64encode(("admin:" + password).encode()).decode())
 
@@ -45,6 +52,19 @@ class Setup(unittest.TestCase):
         sock = Socket()
         app.Handler(sock, ("127.0.0.1", 1), None)
         return sock.output.getvalue()
+
+    def login(self, password=None):
+        page = self.request("/login")
+        nonce = re.search(rb"Set-Cookie: __Host-gitgenie-login=([A-Za-z0-9_-]+);", page)[1].decode()
+        return self.request("/login", {"nonce": nonce, "username": "admin", "password": password or self.fields["password"]},
+                            cookie=app.LOGIN_COOKIE + "=" + nonce)
+
+    def session(self, password=None):
+        response = self.login(password)
+        self.assertIn(b"303 See Other", response)
+        self.assertIn(b"Secure; HttpOnly; SameSite=Strict", response)
+        token = re.search(rb"Set-Cookie: __Host-gitgenie=([A-Za-z0-9_-]+);", response)[1].decode()
+        return app.SESSION_COOKIE + "=" + token
 
     def test_first_run(self):
         page = self.request()
@@ -71,15 +91,68 @@ class Setup(unittest.TestCase):
         self.assertNotIn(self.fields["password"], onboarding.CONFIG.read_text())
         self.assertEqual(onboarding.CONFIG.stat().st_mode & 0o777, 0o600)
         self.assertIn(b"409 Conflict", self.request("/setup", self.fields))
-        self.assertIn(b"401 Unauthorized", self.request())
-        self.assertIn(b"401 Unauthorized", self.request(password="incorrect"))
+        self.assertIn(b"Location: /login", self.request())
+        self.assertIn(b"Location: /login", self.request(password=self.fields["password"]))
+        self.assertIn(b"Incorrect username or password", self.login("incorrect"))
         app.SETTINGS, app.USER = None, ""
         app.bootstrap()
         self.assertEqual(app.github_token(), self.fields["token"])
         self.assertEqual(app.INTERVAL, 3600)
         self.assertEqual(app.watched_repositories([]), ["one/two", "three/four"])
-        self.assertIn(b"Open issues", self.request(password=self.fields["password"]))
+        self.assertIn(b"Open issues", self.request(cookie=self.session()))
         self.assertNotIn(b"Connect GitHub", self.request("/setup"))
+
+    def test_session_throttling_logout_and_expiry(self):
+        self.request("/setup", self.fields)
+        self.assertIn(b"403 Forbidden", self.request("/login", {"nonce": "fake", "username": "admin", "password": self.fields["password"]}))
+        for _ in range(5):
+            self.assertIn(b"401 Unauthorized", self.login("incorrect"))
+        self.assertIn(b"429 Too Many Requests", self.login())
+        app.LOGIN_FAILURES.clear()
+        cookie = self.session()
+        self.assertIn(b"Open issues", self.request(cookie=cookie))
+        self.assertIn(b"403 Forbidden", self.request("/logout", {"csrf": "wrong"}, cookie=cookie))
+        self.assertIn(b"303 See Other", self.request("/logout", {"csrf": app.CSRF_TOKEN}, cookie=cookie))
+        self.assertIn(b"Location: /login", self.request(cookie=cookie))
+        cookie = self.session()
+        with patch.object(app.time, "monotonic", return_value=app.time.monotonic() + app.SESSION_TTL + 1):
+            self.assertIn(b"Location: /login", self.request(cookie=cookie))
+
+    def test_settings_and_password_rotation(self):
+        self.request("/setup", self.fields)
+        first = self.session()
+        second = self.session()
+        form = {"csrf": app.CSRF_TOKEN, "interval": "1800", "repos": "example/extra", "excluded": "example/ignore",
+                "token": "new_test_token", "password": "new-dashboard-password", "confirm": "new-dashboard-password",
+                "current_password": self.fields["password"]}
+        self.assertIn(b"Location: /login", self.request("/settings"))
+        self.assertNotIn(self.fields["token"].encode(), self.request("/settings", cookie=first))
+        before = onboarding.CONFIG.read_bytes()
+        self.assertIn(b"403 Forbidden", self.request("/settings", dict(form, csrf="wrong"), cookie=first))
+        self.assertIn(b"Current password is incorrect", self.request("/settings", dict(form, current_password="bad"), cookie=first))
+        self.check.side_effect = onboarding.SetupError("GitHub declined")
+        failure = self.request("/settings", form, cookie=first)
+        self.assertIn(b"GitHub declined", failure)
+        self.assertNotIn(form["token"].encode(), failure)
+        self.assertEqual(onboarding.CONFIG.read_bytes(), before)
+        self.check.side_effect = None
+        self.assertIn(b"Location: /login", self.request("/settings", form, cookie=first))
+        self.assertEqual(app.INTERVAL, 1800)
+        self.assertEqual(app.excluded_repositories(), {"example/ignore"})
+        self.assertEqual(app.watched_repositories([], ["example/ignore", "example/keep"]), ["example/extra", "example/keep"])
+        self.assertEqual(onboarding.CONFIG.stat().st_mode & 0o777, 0o600)
+        self.assertNotIn(form["password"].encode(), onboarding.CONFIG.read_bytes())
+        self.assertIn(b"Location: /login", self.request(cookie=second))
+        self.assertIn(b"Incorrect username or password", self.login())
+        new = self.session(form["password"])
+        page = self.request("/settings", cookie=new)
+        self.assertIn(b"example/extra", page)
+        self.assertIn(b"example/ignore", page)
+        self.assertNotIn(form["token"].encode(), page)
+        app.SETTINGS = None
+        app.bootstrap()
+        self.assertEqual(app.github_token(), "new_test_token")
+        self.assertEqual(app.INTERVAL, 1800)
 
     def test_existing_database(self):
         app.save({"account": "old"})

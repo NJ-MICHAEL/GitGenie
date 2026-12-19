@@ -13,6 +13,8 @@ from html import escape
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import base64
+import hashlib
+from http.cookies import SimpleCookie, CookieError
 import re
 from pathlib import Path
 
@@ -30,6 +32,65 @@ PORT = int(os.getenv("DESK_PORT", "8789"))
 SETTINGS = None
 PENDING = False
 SETUP_LOCK = threading.Lock()
+SESSION_LOCK = threading.RLock()
+SESSIONS = {}
+LOGIN_FAILURES = []
+SESSION_TTL = 12 * 60 * 60
+SESSION_COOKIE = "__Host-gitgenie"
+LOGIN_COOKIE = "__Host-gitgenie-login"
+
+
+def cookie_value(header, name):
+    try:
+        cookies = SimpleCookie(header)
+        value = cookies[name].value if name in cookies else ""
+    except CookieError:
+        return ""
+    return value if re.fullmatch(r"[A-Za-z0-9_-]{43}", value) else ""
+
+
+def cookie_header(name, token, age):
+    return f"{name}={token}; Path=/; Max-Age={age}; Secure; HttpOnly; SameSite=Strict"
+
+
+def session_key(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def valid_session(token):
+    with SESSION_LOCK:
+        return bool(token and SESSIONS.get(session_key(token), 0) > time.monotonic())
+
+
+def start_session():
+    with SESSION_LOCK:
+        current = time.monotonic()
+        for key in list(SESSIONS):
+            if SESSIONS[key] <= current:
+                del SESSIONS[key]
+        while len(SESSIONS) >= 128:
+            del SESSIONS[min(SESSIONS, key=SESSIONS.get)]
+        token = secrets.token_urlsafe(32)
+        SESSIONS[session_key(token)] = current + SESSION_TTL
+        return token
+
+
+def verify_login(user, password):
+    with SESSION_LOCK:
+        current = time.monotonic()
+        LOGIN_FAILURES[:] = [t for t in LOGIN_FAILURES if current - t < 60]
+        if len(LOGIN_FAILURES) >= 5:
+            return "limited"
+        if user == "admin" and setup.password_matches(SETTINGS, password):
+            LOGIN_FAILURES.clear()
+            return "ok"
+        LOGIN_FAILURES.append(current)
+        return "invalid"
+
+
+def excluded_repositories():
+    return {r.strip().casefold() for r in (SETTINGS or {}).get("excluded", "").split(",") if r.strip()}
+
 
 
 def validate_config():
@@ -167,7 +228,7 @@ def fetch_comments(issue):
             url,
             headers={
                 "Authorization": "Bearer " + github_token(),
-                "User-Agent": "GitGenie/0.3.0-dev",
+                "User-Agent": "GitGenie/0.4.0",
                 "Accept": "application/vnd.github+json",
                 "X-GitHub-Api-Version": "2022-11-28"
             }
@@ -613,7 +674,7 @@ def watched_repositories(issues, owned=()):
             )
         )
 
-    return sorted(repos, key=str.casefold)
+    return sorted((r for r in repos if r.casefold() not in excluded_repositories()), key=str.casefold)
 
 
 def fetch_releases(repo):
@@ -624,7 +685,7 @@ def fetch_releases(repo):
         "?per_page=30",
         headers={
             "Authorization": "Bearer " + github_token(),
-            "User-Agent": "GitGenie/0.3.0-dev",
+            "User-Agent": "GitGenie/0.4.0",
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28"
         }
@@ -763,31 +824,18 @@ def sync_releases(issues, owned=()):
 
 
 def release_dashboard():
+    excluded = sorted(excluded_repositories())
+    condition = " AND lower(repo) NOT IN (" + ",".join("?" for _ in excluded) + ")" if excluded else ""
     with connect() as db:
-        watched = [
-            (repo, checked, json.loads(latest))
-            for repo, checked, latest in db.execute("""
-                SELECT repo, checked, latest
-                FROM release_watch
-                ORDER BY repo COLLATE NOCASE
-            """)
-        ]
-
-        unread = db.execute("""
-            SELECT COUNT(*) FROM release_items
-            WHERE seen=0
-        """).fetchone()[0]
-
-        events = [
-            json.loads(row[0])
-            for row in db.execute("""
-                SELECT payload FROM release_items
-                WHERE seen=0
-                ORDER BY id DESC
-                LIMIT 30
-            """)
-        ]
-
+        watched = [(repo, checked, json.loads(latest))
+                   for repo, checked, latest in db.execute(
+                       "SELECT repo, checked, latest FROM release_watch WHERE 1=1" + condition +
+                       " ORDER BY repo COLLATE NOCASE", excluded)]
+        unread = db.execute("SELECT COUNT(*) FROM release_items WHERE seen=0" + condition,
+                            excluded).fetchone()[0]
+        events = [json.loads(row[0]) for row in db.execute(
+            "SELECT payload FROM release_items WHERE seen=0" + condition +
+            " ORDER BY id DESC LIMIT 30", excluded)]
     return unread, watched, events
 
 
@@ -912,7 +960,7 @@ def github_get(path, params):
     request = urllib.request.Request(
         "https://api.github.com" + path + "?" + urllib.parse.urlencode(params),
         headers={
-            "User-Agent": "GitGenie/0.3.0-dev",
+            "User-Agent": "GitGenie/0.4.0",
             "Authorization": "Bearer " + github_token(),
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28"
@@ -979,7 +1027,7 @@ def issue_record(item, incoming=False):
 
 def synchronize():
     owned = discover_owned_repositories()
-    owned_names = {r["name"].casefold() for r in owned}
+    owned_names = {r["name"].casefold() for r in owned} - excluded_repositories()
     submitted = search_items(f"is:issue is:public author:{USER}")
     issues = {item["id"]: issue_record(item) for item in submitted}
     pulls = []
@@ -1124,6 +1172,10 @@ header .syncbar strong{font-size:13px}
 header .sync-button{background:var(--gold);border:0;color:#381847}
 header .sync-button:hover{background:#fff0bd}
 footer{text-align:center}
+.account-actions{display:flex;align-items:center;justify-content:flex-end;gap:14px;margin-top:12px}
+.account-actions a{color:var(--accent);font-weight:600}
+.account-actions form{margin:0}
+
 @media(max-width:820px){
 .desk{grid-template-columns:minmax(0,1fr);gap:20px;margin-top:16px}
 .desk nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(148px,1fr))}
@@ -1231,7 +1283,7 @@ def render(params):
     active = sync_state != "Idle"
     cache = load()
 
-    issues = cache.get("issues", [])
+    issues = [i for i in cache.get("issues", []) if not i.get("incoming") or i["repo"].casefold() not in excluded_repositories()]
     unread_events, issue_events = get_issue_events()
 
     unread_releases, watched, release_events = (
@@ -1250,7 +1302,7 @@ def render(params):
     query = params.get("q", [""])[0]
     maintainer = cache.get("maintainer", {})
     owned = {r["name"]: r for r in maintainer.get("repositories", [])}
-    pulls = maintainer.get("pull_requests", [])
+    pulls = [p for p in maintainer.get("pull_requests", []) if p["repo"].casefold() not in excluded_repositories()]
     repos = sorted({i["repo"] for i in issues} | set(owned), key=str.casefold)
     view = params.get("view", [""])[0]
     if view not in ("repos", "activity", "releases", "incoming", "submitted", "pulls"):
@@ -1289,6 +1341,10 @@ def render(params):
         '<form method="post" action="/sync">',
         f'<input type="hidden" name="csrf" value="{CSRF_TOKEN}">',
         '<button class="sync-button" type="submit">↻ Sync now</button></form></div></header>',
+        ('<div class="account-actions"><a href="/settings">Settings</a>'
+         '<form action="/logout" method="post">'
+         f'<input type="hidden" name="csrf" value="{CSRF_TOKEN}">'
+         '<button type="submit">Sign out</button></form></div>' if SETTINGS is not None else ''),
         '<div class="desk"><nav aria-label="Dashboard">'
     ]
     current = view or state
@@ -1321,6 +1377,8 @@ def render(params):
 
         for name in sorted(repos, key=lambda r: (r not in owned, r.casefold())):
             own_label = "My repository" + (" · Archived" if owned[name]["archived"] else "") if name in owned else "Issue repository"
+            if name.casefold() in excluded_repositories():
+                own_label += " · Maintainer and release monitoring paused"
             pr_count = sum(p["repo"] == name and p["state"] == "open" for p in pulls)
             opened_count = sum(
                 i["repo"] == name and i["state"] == "open"
@@ -1467,21 +1525,62 @@ def finish(page):
                  f"{INTERVAL // 60} min" if INTERVAL % 60 == 0 else f"{INTERVAL} s")
     page.append('</section></div>')
     page.append(
-        f'<footer>GitGenie v0.3.0-dev · Read-only GitHub access · '
+        f'<footer>GitGenie v0.4.0 · Read-only GitHub access · '
         f'Automatic sync every {frequency}'
         '</footer></main></body></html>'
     )
 
     return "".join(page).encode("utf-8")
 
+FORM_CSS = """
+body{min-height:100vh;background:radial-gradient(ellipse at top left,#aa56b822,transparent 65%),var(--bg)}
+main.form-page{max-width:560px;padding:clamp(16px,6vh,64px) 20px}
+.form-page header{border-radius:20px 20px 0 0;justify-content:flex-start}
+.form-card{background:var(--card);padding:clamp(20px,5vw,32px);border:1px solid var(--border);border-radius:0 0 20px 20px}
+.form-card form{display:block;margin:0}
+.form-card label{display:block;font-weight:600;margin:18px 0 6px}
+.form-card input:not([type=hidden]),.form-card select{width:100%;min-width:0;display:block}
+.form-card small{display:block;line-height:1.45;margin-top:6px}
+.form-card h2{margin-top:26px}
+.form-card button{margin-top:20px;width:100%;background:var(--accent);color:var(--bg);font-weight:650}
+.form-card a{color:var(--accent);font-weight:600}
+.form-card p{line-height:1.55}
+.form-card .warning:empty{display:none}
+"""
+
+
+def form_page(title, content):
+    return ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width,initial-scale=1">'
+            f'<title>{escape(title)} · GitGenie</title><link rel="icon" href="/icon.svg">'
+            '<style>' + CSS + FORM_CSS + '</style></head><body><main class="form-page">'
+            '<header><div class="brand"><img src="/icon.svg" alt=""><div><h1>Git<span>Genie</span></h1>'
+            '</div></div></header><section class="form-card">' + content + '</section></main></body></html>').encode()
+
+
 class Handler(BaseHTTPRequestHandler):
+    def cookie(self, name):
+        return cookie_value(self.headers.get("Cookie", ""), name)
+
+    def redirect(self, location, cookies=()):
+        self.send_response(303)
+        self.send_header("Location", location)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", "0")
+        for value in cookies:
+            self.send_header("Set-Cookie", value)
+        self.end_headers()
+
     def authorized(self):
         if SETTINGS is not None:
-            if setup.authenticate(SETTINGS, self.headers.get("Authorization", "")):
+            if valid_session(self.cookie(SESSION_COOKIE)):
                 return True
-        elif AUTH == "off":
-            return True
-        elif self.legacy_login():
+            if self.command == "GET":
+                self.redirect("/login")
+            else:
+                self.send_error(401, "Sign in first")
+            return False
+        if AUTH == "off" or self.legacy_login():
             return True
         self.send_response(401)
         self.send_header("WWW-Authenticate", 'Basic realm="GitGenie", charset="UTF-8"')
@@ -1489,6 +1588,88 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", "0")
         self.end_headers()
         return False
+
+    def login_page(self, message="", status=200):
+        nonce = secrets.token_urlsafe(32)
+        content = (f'<h2>Sign in</h2><div class="warning" role="alert">{escape(message)}</div>'
+                   '<form method="post" action="/login">'
+                   f'<input type="hidden" name="nonce" value="{nonce}">'
+                   '<label for="username">Username</label><input id="username" name="username" value="admin" autocomplete="username" required maxlength="40">'
+                   '<label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required maxlength="128">'
+                   '<button type="submit">Sign in</button></form>')
+        headers = [("Set-Cookie", cookie_header(LOGIN_COOKIE, nonce, 600))]
+        if status == 429:
+            headers.append(("Retry-After", "60"))
+        self.respond(form_page("Sign in", content), "text/html; charset=utf-8", status, headers)
+
+    def login(self, fields):
+        nonce = self.cookie(LOGIN_COOKIE)
+        submitted = fields.get("nonce", [""])[0]
+        if not nonce or not secrets.compare_digest(nonce.encode(), submitted.encode()):
+            self.login_page("Sign-in form expired. Use HTTPS or localhost through an SSH tunnel and try again.", 403)
+            return
+        with SESSION_LOCK:
+            result = verify_login(fields.get("username", [""])[0], fields.get("password", [""])[0])
+            if result == "ok":
+                token = start_session()
+                self.redirect("/", [cookie_header(SESSION_COOKIE, token, SESSION_TTL),
+                                    cookie_header(LOGIN_COOKIE, "", 0)])
+            else:
+                self.login_page("Too many attempts. Try again in one minute." if result == "limited" else
+                                "Incorrect username or password.", 429 if result == "limited" else 401)
+
+    def settings_page(self, message="", status=200):
+        settings = SETTINGS
+        options = "".join(f'<option value="{seconds}"' + (' selected' if settings["interval"] == seconds else '') +
+                          f'>{label}</option>' for seconds, label in [(1800,"Every 30 minutes"),(3600,"Every hour"),(14400,"Every 4 hours"),(43200,"Every 12 hours"),(86400,"Daily")])
+        content = (f'<a href="/">← Dashboard</a><h2>Settings</h2><div class="warning" role="status">{escape(message)}</div>'
+                   f'<p>GitHub account: <strong>@{escape(settings["user"])}</strong></p>'
+                   '<form method="post" action="/settings">'
+                   f'<input type="hidden" name="csrf" value="{CSRF_TOKEN}">'
+                   '<label for="interval">Synchronization interval</label><select name="interval" id="interval">' + options + '</select>'
+                   f'<label for="repos">Additional release repositories</label><input id="repos" name="repos" value="{escape(settings.get("repos", ""))}" maxlength="750" spellcheck="false" autocomplete="off">'
+                   '<small>Comma-separated owner/repository names. Previously tracked releases stay monitored unless excluded.</small>'
+                   f'<label for="excluded">Excluded repositories</label><input id="excluded" name="excluded" value="{escape(settings.get("excluded", ""))}" maxlength="750" spellcheck="false" autocomplete="off">'
+                   '<small>Comma-separated owner/repository names. Pauses incoming issue, pull request and release monitoring; your submitted issues remain tracked.</small>'
+                   '<h2>Credentials</h2><label for="token">New GitHub token (optional)</label><input type="password" id="token" name="token" maxlength="255" autocomplete="off" data-lpignore="true">'
+                   '<small>Leave blank to keep the existing token.</small>'
+                   '<label for="new-password">New dashboard password (optional)</label><input type="password" id="new-password" name="password" minlength="12" maxlength="128" autocomplete="new-password">'
+                   '<label for="confirm">Confirm new password</label><input type="password" id="confirm" name="confirm" maxlength="128" autocomplete="new-password">'
+                   '<label for="current-password">Current dashboard password</label><input type="password" id="current-password" name="current_password" maxlength="128" required autocomplete="current-password">'
+                   '<button type="submit">Save settings</button></form>')
+        self.respond(form_page("Settings", content), "text/html; charset=utf-8", status)
+
+    def change_settings(self, fields):
+        global SETTINGS, INTERVAL, CSRF_TOKEN
+        with SESSION_LOCK:
+            if not valid_session(self.cookie(SESSION_COOKIE)):
+                self.send_error(401, "Sign in first")
+                return
+            result = verify_login("admin", fields.get("current_password", [""])[0])
+            if result != "ok":
+                self.settings_page("Too many attempts. Try again in one minute." if result == "limited" else
+                                   "Current password is incorrect.", 429 if result == "limited" else 403)
+                return
+            try:
+                updated = setup.update_settings(SETTINGS, fields)
+                setup.replace_settings(updated)
+            except setup.SetupError as exc:
+                self.settings_page(str(exc), 400)
+                return
+            except OSError:
+                self.settings_page("Could not save settings. Check the configuration volume.", 500)
+                return
+            password_changed = updated["verifier"] != SETTINGS["verifier"]
+            SETTINGS = updated
+            INTERVAL = updated["interval"]
+            os.environ["EXTRA_RELEASE_REPOS"] = updated["repos"]
+            SYNC_WAKE.set()
+            if password_changed:
+                SESSIONS.clear()
+                CSRF_TOKEN = secrets.token_urlsafe(32)
+                self.redirect("/login", [cookie_header(SESSION_COOKIE, "", 0)])
+                return
+            self.redirect("/settings?saved=1")
 
     def legacy_login(self):
         password = Path(PASSWORD_FILE).read_bytes().strip()
@@ -1505,7 +1686,7 @@ class Handler(BaseHTTPRequestHandler):
         self.respond(html.encode(), "text/html; charset=utf-8")
 
     def finish_setup(self, fields):
-        global PENDING
+        global PENDING, CSRF_TOKEN
         with SETUP_LOCK:
             if not PENDING:
                 self.send_error(409)
@@ -1521,6 +1702,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             activate(settings)
             PENDING = False
+            CSRF_TOKEN = secrets.token_urlsafe(32)
             threading.Thread(target=worker, daemon=True).start()
         self.send_response(303)
         self.send_header("Location", "/")
@@ -1546,8 +1728,15 @@ class Handler(BaseHTTPRequestHandler):
             self.setup_page()
         elif PENDING:
             self.send_error(404)
+        elif url.path == "/login" and SETTINGS is not None:
+            if valid_session(self.cookie(SESSION_COOKIE)):
+                self.redirect("/")
+            else:
+                self.login_page()
         elif not self.authorized():
             return
+        elif url.path == "/settings" and SETTINGS is not None:
+            self.settings_page("Settings saved." if urllib.parse.parse_qs(url.query).get("saved") == ["1"] else "")
         elif url.path == "/":
             self.respond(
                 render(urllib.parse.parse_qs(url.query)),
@@ -1564,10 +1753,12 @@ class Handler(BaseHTTPRequestHandler):
         elif PENDING:
             self.send_error(403)
             return
+        elif self.path == "/login" and SETTINGS is not None:
+            pass
         elif not self.authorized():
             return
         if self.path not in (
-            "/setup",
+            "/setup", "/login", "/settings", "/logout",
             "/sync", "/read", "/event-read", "/release-read"
         ):
             self.send_error(404)
@@ -1584,13 +1775,16 @@ class Handler(BaseHTTPRequestHandler):
 
             fields = urllib.parse.parse_qs(
                 self.rfile.read(length).decode("utf-8"),
-                max_num_fields=8
+                max_num_fields=12
             )
 
         except (ValueError, UnicodeError):
             self.send_error(400)
             return
 
+        if self.path == "/login" and SETTINGS is not None:
+            self.login(fields)
+            return
         supplied = fields.get("csrf", [""])[0]
 
         if not secrets.compare_digest(
@@ -1604,6 +1798,17 @@ class Handler(BaseHTTPRequestHandler):
             self.finish_setup(fields)
             return
 
+        if self.path == "/settings" and SETTINGS is not None:
+            self.change_settings(fields)
+            return
+        if self.path == "/logout" and SETTINGS is not None:
+            with SESSION_LOCK:
+                SESSIONS.pop(session_key(self.cookie(SESSION_COOKIE)), None)
+            self.redirect("/login", [cookie_header(SESSION_COOKIE, "", 0)])
+            return
+        if self.path in ("/login", "/settings", "/logout"):
+            self.send_error(404)
+            return
         if self.path == "/release-read":
             try:
                 release_id = int(fields["release"][0])
@@ -1676,8 +1881,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", "0")
         self.end_headers()
 
-    def respond(self, body, content_type):
-        self.send_response(200)
+    def respond(self, body, content_type, status=200, headers=()):
+        self.send_response(status)
+        for name, value in headers:
+            self.send_header(name, value)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
