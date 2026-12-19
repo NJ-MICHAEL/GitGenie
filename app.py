@@ -1,6 +1,8 @@
 import os
+import onboarding as setup
 import json
 import sqlite3
+from contextlib import closing, contextmanager
 import threading
 import secrets
 import urllib.request
@@ -23,6 +25,11 @@ PASSWORD_FILE = os.getenv("DESK_PASSWORD_FILE", "secrets/desk_password")
 AUTH = os.getenv("DESK_AUTH", "on")
 BIND = os.getenv("DESK_BIND", "127.0.0.1")
 PORT = int(os.getenv("DESK_PORT", "8789"))
+
+
+SETTINGS = None
+PENDING = False
+SETUP_LOCK = threading.Lock()
 
 
 def validate_config():
@@ -61,6 +68,8 @@ def request_sync():
 
 
 def github_token():
+    if SETTINGS is not None:
+        return SETTINGS["token"]
     with open(TOKEN_FILE, encoding="utf-8") as file:
         token = file.read().strip()
 
@@ -73,8 +82,10 @@ def github_token():
 def now():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
+@contextmanager
 def connect():
-    return sqlite3.connect(DB, timeout=15)
+    with closing(sqlite3.connect(DB, timeout=15)) as db, db:
+        yield db
 
 def initialize():
     with connect() as db:
@@ -156,7 +167,7 @@ def fetch_comments(issue):
             url,
             headers={
                 "Authorization": "Bearer " + github_token(),
-                "User-Agent": "GenieDesk/0.1.0-dev",
+                "User-Agent": "GenieDesk/0.2.0-dev",
                 "Accept": "application/vnd.github+json",
                 "X-GitHub-Api-Version": "2022-11-28"
             }
@@ -600,7 +611,7 @@ def fetch_releases(repo):
         "?per_page=30",
         headers={
             "Authorization": "Bearer " + github_token(),
-            "User-Agent": "GenieDesk/0.1.0-dev",
+            "User-Agent": "GenieDesk/0.2.0-dev",
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28"
         }
@@ -898,7 +909,7 @@ def synchronize():
         request = urllib.request.Request(
             "https://api.github.com/search/issues?" + query,
             headers={
-                "User-Agent": "GenieDesk/0.1.0-dev",
+                "User-Agent": "GenieDesk/0.2.0-dev",
                 "Authorization": "Bearer " + github_token(),
                 "Accept": "application/vnd.github+json",
                 "X-GitHub-Api-Version": "2022-11-28"
@@ -1037,18 +1048,45 @@ header{padding:16px;gap:12px}
 .brand h1{font-size:25px}}
 h2{font-size:18px;margin:28px 0 12px}
 small,.muted{color:var(--muted)}
-.stats{display:grid;grid-template-columns:
-repeat(auto-fit,minmax(140px,1fr));gap:12px;margin:22px 0}
-@media(max-width:600px){
-.stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
-.stat-link:last-child{grid-column:1/-1}
-.syncbar{flex-wrap:wrap}
-.issue,.meta,.repository-row{overflow-wrap:anywhere}
-input,select{max-width:100%;min-width:0}
+article{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:20px}
+.desk{display:grid;grid-template-columns:220px minmax(0,1fr);gap:36px;margin-top:30px}
+.desk nav{display:flex;flex-direction:column;gap:5px}
+.desk nav a{display:flex;align-items:center;justify-content:space-between;gap:10px;
+padding:12px 14px;border-radius:10px;font-weight:550;font-size:14px}
+.desk nav a:hover{background:var(--card);text-decoration:none}
+.desk nav a[aria-current]{background:var(--accent);color:var(--bg)}
+.desk nav b{font-size:13px;font-variant-numeric:tabular-nums}
+.desk nav .badge{background:#ffdc94;color:#451c43;border-radius:20px;padding:2px 8px}
+.desk nav a:nth-child(5){margin-top:20px}
+.inbox{min-width:0;overflow-wrap:anywhere}
+.inbox>h2{font-size:27px;letter-spacing:-.7px;margin:4px 0 16px}
+.inbox h3{font-size:15px;margin:26px 0 10px}
+.inbox h3 small{margin-left:6px}
+.inbox article .issue{margin-top:6px;font-size:18px}
+.inbox article>span:first-child{font-size:13px;font-weight:650}
+.inbox .label{background:var(--bg);margin-top:12px}
+.inbox #issues{margin:12px 0}
+.inbox select,.inbox input{min-width:0;max-width:100%}
+.inbox input{flex-basis:220px}
+.inbox select{max-width:min(100%,205px)}
+.inbox #issues button{background:var(--accent);color:var(--bg);font-weight:600}
+.inbox .warning{margin-bottom:18px}
+.inbox .reply-needed{color:var(--accent)}
+header .syncbar{margin:0;flex-wrap:wrap}
+header .syncbar strong{font-size:13px}
+header .sync-button{background:var(--gold);border:0;color:#381847}
+header .sync-button:hover{background:#fff0bd}
+footer{text-align:center}
+@media(max-width:820px){
+.desk{grid-template-columns:minmax(0,1fr);gap:20px;margin-top:16px}
+.desk nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(148px,1fr))}
+.desk nav a{padding:10px 8px;background:var(--card);font-size:13px;gap:4px}
+.desk nav a:nth-child(5){margin-top:0}
+.inbox input{flex-basis:100%}
+.inbox select{flex:1;min-width:0}
+header .syncbar{width:100%;justify-content:space-between}
+header .syncbar small{font-size:11px}
 }
-.stat,article{background:var(--card);
-border:1px solid var(--border);border-radius:12px;padding:18px}
-.stat strong{display:block;font-size:30px;margin-top:5px}
 article{margin:8px 0}
 a{color:inherit;text-decoration:none}
 a:hover{text-decoration:underline}
@@ -1065,32 +1103,6 @@ padding:11px;font:inherit}
 input{flex:1;min-width:180px}
 button{cursor:pointer}
 
-.stat-link{
-display:block;
-position:relative;
-cursor:pointer;
-transition:transform .15s,border-color .15s,box-shadow .15s
-}
-.stat-link:hover{
-text-decoration:none;
-border-color:var(--accent);
-transform:translateY(-3px);
-box-shadow:0 5px 15px rgba(0,0,0,.10)
-}
-.stat-link:focus-visible{
-outline:2px solid var(--accent);
-outline-offset:3px
-}
-.tile-arrow{
-position:absolute;
-right:14px;
-bottom:14px;
-color:var(--muted);
-font-size:18px
-}
-.stat-link:hover .tile-arrow{
-color:var(--accent)
-}
 .repository-row{
 display:flex;
 justify-content:space-between;
@@ -1214,57 +1226,41 @@ def render(params):
         '<title>GenieDesk</title><style>', CSS,
         '</style></head><body><main>',
         '<header><div class="brand"><img src="/icon.svg?v=3" alt=""><div><h1>Genie<span>Desk</span></h1>',
-        f'<small>Personal GitHub tracker · @{escape(USER)}</small>',
-        '</div></div><div class="muted">',
-        'Last sync: ' + escape(cache.get("last_sync", "Pending")),
-        '</div></header>',
-        '<div class="syncbar">',
-        f'<form method="post" action="/sync">'
-        f'<input type="hidden" name="csrf" value="{CSRF_TOKEN}">'
-        '<button class="sync-button" type="submit">↻ Sync Now</button>'
-        '</form>',
-        f'<span class="muted">Status: {escape(sync_state)}</span>',
-        '</div>',
-        '<div class="stats">'
+        f'<small>@{escape(USER)}</small></div></div>',
+        '<div class="syncbar"><div>',
+        f'<strong>{escape(sync_state) if active else "Sync warning" if cache.get("error") else "Last sync"}</strong>',
+        '<small>' + escape(cache.get("last_sync", "First scan pending").replace("T", " ").replace("+00:00", " UTC")) + '</small></div>',
+        '<form method="post" action="/sync">',
+        f'<input type="hidden" name="csrf" value="{CSRF_TOKEN}">',
+        '<button class="sync-button" type="submit">↻ Sync now</button></form></div></header>',
+        '<div class="desk"><nav aria-label="Dashboard">'
     ]
-
-    tile_links = {
-        "Open issues": "/?state=open#issues",
-        "Closed issues": "/?state=closed#issues",
-        "Repositories": "/?state=all&view=repos#repositories",
-        "Total issues": "/?state=all#issues",
-        "Unread replies": "/?state=unread#issues",
-        "Issue updates": "/?view=activity#issue-activity",
-        "New releases": "/?view=releases#repository-releases"
-    }
-
-    for name, value in [
-        ("Open issues", len(opened)),
-        ("Closed issues", len(closed)),
-        ("Repositories", len(repos)),
-        ("Total issues", len(issues)),
-        ("Unread replies", unread_count),
-        ("Issue updates", unread_events),
-        ("New releases", unread_releases)
-    ]:
-        page.append(
-            f'<a class="stat stat-link" '
-            f'href="{escape(tile_links[name])}" '
-            f'aria-label="View {escape(name.lower())}">'
-            f'<small>{name}</small>'
-            f'<strong>{value}</strong>'
-            '<span class="tile-arrow" aria-hidden="true">→</span>'
-            '</a>'
-        )
-
-    page.append('</div>')
-
     view = params.get("view", [""])[0]
+    if view not in ("repos", "activity", "releases"):
+        view = ""
+    current = view or state
+    title = "Issues"
+    for key, name, count in [
+        ("unread", "Unread replies", unread_count),
+        ("open", "Open issues", len(opened)),
+        ("closed", "Closed issues", len(closed)),
+        ("all", "All issues", len(issues)),
+        ("repos", "Repositories", len(repos)),
+        ("activity", "Issue updates", unread_events),
+        ("releases", "Releases", unread_releases)
+    ]:
+        param = "view" if key in ("repos", "activity", "releases") else "state"
+        selected = ' aria-current="page"' if key == current else ""
+        if selected:
+            title = name
+        highlight = ' class="badge"' if count and key in ("unread", "activity", "releases") else ""
+        page.append(f'<a href="/?{param}={key}"{selected}>{name}<b{highlight}>{count}</b></a>')
+    page.append(f'</nav><section class="inbox"><h2>{title}</h2>')
 
     if view == "repos":
         page.append(
             '<section id="repositories" class="activity-panel">'
-            '<h2>Repositories</h2>'
+            + ('' if repos else '<p>No repositories with issues yet.</p>')
         )
 
         for name in repos:
@@ -1307,23 +1303,11 @@ def render(params):
             'in progress.</div>'
         )
 
-    page.append(
-        target_panel(
-            render_issue_events(unread_events, issue_events),
-            "issue-activity",
-            view == "activity"
-        )
-    )
-
-    page.append(
-        target_panel(
-            render_release_panel(
-                unread_releases, watched, release_events, cache
-            ),
-            "repository-releases",
-            view == "releases"
-        )
-    )
+    if view == "activity":
+        page.append(target_panel(render_issue_events(unread_events, issue_events), "issue-activity", True))
+    if view == "releases":
+        page.append(target_panel(render_release_panel(
+            unread_releases, watched, release_events, cache), "repository-releases", True))
 
     if cache.get("error"):
         page.append(
@@ -1332,9 +1316,11 @@ def render(params):
             '. Previously cached issues are retained.</div>'
         )
 
+    if view:
+        return finish(page)
     page.append(
-        f'<form id="issues"><input name="q" placeholder="Search issues..." '
-        f'value="{escape(query)}"><select name="state">'
+        f'<form id="issues"><input name="q" aria-label="Search issues" placeholder="Search titles, labels or numbers" '
+        f'value="{escape(query)}"><select name="state" aria-label="Issue status">'
     )
 
     for key, name in [
@@ -1346,7 +1332,7 @@ def render(params):
         selected = " selected" if state == key else ""
         page.append(f'<option value="{key}"{selected}>{name}</option>')
 
-    page.append('</select><select name="repo">')
+    page.append('</select><select name="repo" aria-label="Repository">')
     page.append('<option value="">All repositories</option>')
 
     for name in repos:
@@ -1361,7 +1347,7 @@ def render(params):
 
     for name in sorted({i["repo"] for i in filtered}):
         group = [i for i in filtered if i["repo"] == name]
-        page.append(f'<h2>{escape(name)} · {len(group)}</h2>')
+        page.append(f'<h3>{escape(name)} <small>{len(group)}</small></h3>')
 
         for issue in sorted(group, key=lambda i: i["updated"], reverse=True):
             status = issue["state"]
@@ -1390,11 +1376,26 @@ def render(params):
             page.append('</article>')
 
     if not filtered:
-        page.append('<article>No matching issues yet.</article>')
+        if query or repo:
+            page.append(f'<article>No matching issues. <a href="/?state={escape(state)}">Clear filters</a></article>')
+        elif active:
+            page.append('<article>Checking GitHub…</article>')
+        elif state == "unread" and cache.get("last_sync"):
+            page.append('<article>You’re caught up. No unread replies.</article>')
+        else:
+            page.append('<article>No issues in this view.</article>')
 
+
+    return finish(page)
+
+
+def finish(page):
+    frequency = (f"{INTERVAL // 3600} h" if INTERVAL % 3600 == 0 else
+                 f"{INTERVAL // 60} min" if INTERVAL % 60 == 0 else f"{INTERVAL} s")
+    page.append('</section></div>')
     page.append(
-        f'<footer>GenieDesk v0.1.0-dev · Read-only GitHub access · '
-        f'Automatic sync every {INTERVAL} seconds'
+        f'<footer>GenieDesk v0.2.0-dev · Read-only GitHub access · '
+        f'Automatic sync every {frequency}'
         '</footer></main></body></html>'
     )
 
@@ -1402,13 +1403,12 @@ def render(params):
 
 class Handler(BaseHTTPRequestHandler):
     def authorized(self):
-        if AUTH == "off":
+        if SETTINGS is not None:
+            if setup.authenticate(SETTINGS, self.headers.get("Authorization", "")):
+                return True
+        elif AUTH == "off":
             return True
-        password = Path(PASSWORD_FILE).read_bytes().strip()
-        expected = b"Basic " + base64.b64encode(b"admin:" + password)
-        if len(password) >= 12 and secrets.compare_digest(
-            self.headers.get("Authorization", "").encode(), expected
-        ):
+        elif self.legacy_login():
             return True
         self.send_response(401)
         self.send_header("WWW-Authenticate", 'Basic realm="GenieDesk", charset="UTF-8"')
@@ -1417,6 +1417,44 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         return False
 
+    def legacy_login(self):
+        password = Path(PASSWORD_FILE).read_bytes().strip()
+        expected = b"Basic " + base64.b64encode(b"admin:" + password)
+        if len(password) >= 12 and secrets.compare_digest(
+            self.headers.get("Authorization", "").encode(), expected
+        ):
+            return True
+        return False
+
+    def setup_page(self, message=""):
+        html = (setup.ROOT / "setup.html").read_text().replace("{{CSS}}", CSS)
+        html = html.replace("{{CSRF}}", CSRF_TOKEN).replace("{{ERROR}}", escape(message))
+        self.respond(html.encode(), "text/html; charset=utf-8")
+
+    def finish_setup(self, fields):
+        global PENDING
+        with SETUP_LOCK:
+            if not PENDING:
+                self.send_error(409)
+                return
+            try:
+                settings = setup.prepare(fields)
+                setup.persist(settings)
+            except setup.SetupError as exc:
+                self.setup_page(str(exc))
+                return
+            except OSError:
+                self.setup_page("Could not save settings. Check the configuration volume.")
+                return
+            activate(settings)
+            PENDING = False
+            threading.Thread(target=worker, daemon=True).start()
+        self.send_response(303)
+        self.send_header("Location", "/")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def do_GET(self):
         url = urllib.parse.urlparse(self.path)
 
@@ -1424,6 +1462,12 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(APP_ICON, "image/svg+xml")
         elif url.path == "/health":
             self.respond(b"OK", "text/plain")
+        elif url.path == "/setup.js":
+            self.respond((setup.ROOT / "setup.js").read_bytes(), "application/javascript")
+        elif PENDING and url.path in ("/", "/setup"):
+            self.setup_page()
+        elif PENDING:
+            self.send_error(404)
         elif not self.authorized():
             return
         elif url.path == "/":
@@ -1435,9 +1479,17 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404)
 
     def do_POST(self):
-        if not self.authorized():
+        if self.path == "/setup":
+            if not PENDING:
+                self.send_error(409)
+                return
+        elif PENDING:
+            self.send_error(403)
+            return
+        elif not self.authorized():
             return
         if self.path not in (
+            "/setup",
             "/sync", "/read", "/event-read", "/release-read"
         ):
             self.send_error(404)
@@ -1470,6 +1522,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(403)
             return
 
+        if self.path == "/setup":
+            self.finish_setup(fields)
+            return
+
         if self.path == "/release-read":
             try:
                 release_id = int(fields["release"][0])
@@ -1484,7 +1540,7 @@ class Handler(BaseHTTPRequestHandler):
             mark_release_read(release_id)
 
             self.send_response(303)
-            self.send_header("Location", "/")
+            self.send_header("Location", "/?view=releases")
             self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", "0")
             self.end_headers()
@@ -1504,7 +1560,7 @@ class Handler(BaseHTTPRequestHandler):
             mark_event_read(event_id)
 
             self.send_response(303)
-            self.send_header("Location", "/")
+            self.send_header("Location", "/?view=activity")
             self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", "0")
             self.end_headers()
@@ -1551,7 +1607,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Frame-Options", "DENY")
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; "
+            "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; style-src 'unsafe-inline'; "
             "form-action 'self'; base-uri 'none'"
         )
         self.end_headers()
@@ -1561,17 +1617,43 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-def main():
-    validate_config()
-    Path(DB).parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    initialize()
+def activate(settings):
+    global USER, INTERVAL, SETTINGS
+    user = settings["user"] if settings is not None else USER
     with connect() as db:
         previous = db.execute("SELECT value FROM cache WHERE key='account'").fetchone()
-        if previous and json.loads(previous[0]) != USER.casefold():
+        if previous and json.loads(previous[0]) != user.casefold():
             raise RuntimeError("Use a separate data directory for a different GitHub account")
-        db.execute("INSERT OR IGNORE INTO cache VALUES ('account', ?)", (json.dumps(USER.casefold()),))
+        db.execute("INSERT OR IGNORE INTO cache VALUES ('account', ?)", (json.dumps(user.casefold()),))
+    if settings is not None:
+        USER = user
+        INTERVAL = settings["interval"]
+        os.environ["EXTRA_RELEASE_REPOS"] = settings["repos"]
+        SETTINGS = settings
+
+
+def bootstrap():
+    global PENDING
+    Path(DB).parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    initialize()
+    PENDING = False
+    if setup.CONFIG.exists():
+        activate(json.loads(setup.CONFIG.read_text()))
+    elif USER:
+        validate_config()
+        activate(None)
+    elif load() or os.getenv("LEGACY_USER"):
+        raise RuntimeError("Existing data found. Restore your configuration or use compose.legacy.yaml.")
+    else:
+        PENDING = True
+        print(f"GenieDesk setup code: {setup.CODE}", flush=True)
+
+
+def main():
+    bootstrap()
     with ThreadingHTTPServer((BIND, PORT), Handler) as server:
-        threading.Thread(target=worker, daemon=True).start()
+        if not PENDING:
+            threading.Thread(target=worker, daemon=True).start()
         print(f"GenieDesk listening on port {PORT}", flush=True)
         server.serve_forever()
 

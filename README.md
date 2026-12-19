@@ -2,42 +2,45 @@
 
 # GenieDesk
 
-GenieDesk helps one person follow their public GitHub issues across repositories. See unread replies, closures, reopenings, and new releases in one dashboard. Marking an item read only changes the local SQLite database.
+A self-hosted inbox for your public GitHub issues. Find unread replies, see which issues closed or reopened, and follow releases across repositories. Reading an update here changes only your local dashboard.
 
-## Run the development build
+## First installation
 
-Use Python 3.11+ for setup and Docker Compose v2 for the app. Create a fine-grained GitHub token with read-only access to public repositories. Keep the token private.
+From the project folder on a machine with Docker Compose v2, run
 
 ```sh
-python3 configure.py
 docker compose up -d --build
+docker compose logs geniedesk
 ```
 
-Open http://127.0.0.1:8789 on the Docker host. Sign in as **admin** with the dashboard password you chose. The first successful scan treats existing comments and releases as read. Use **Sync Now** for an early check. A healthy container only confirms that the web server responds. Check the last sync and any warnings in the dashboard.
+1. Open http://127.0.0.1:8789 on the Docker host. Enter the latest setup code from the logs, your GitHub username and a [fine-grained token](https://github.com/settings/personal-access-tokens/new) with public read-only access. Keep the token and setup code private.
+2. Choose a sync interval and add any extra release repositories as a comma-separated list of owner/repository names. The default interval is four hours.
+3. Create a separate dashboard password of at least 12 characters. After verification, sign in as **admin** with that password.
 
-## Settings
+The first successful scan marks historical replies and releases as read. Check the last sync and warnings in the header. The health endpoint only confirms the web service responds.
 
-Edit the generated `.env` and run `docker compose up -d --force-recreate`.
+For a remote Docker host, run `ssh -N -L 8789:127.0.0.1:8789 user@host` on your computer, replacing user and host with your SSH login. Open the same local URL. Keep the default loopback binding. HTTP Basic authentication needs an encrypted tunnel or HTTPS outside the host. Anyone with the latest code and access to an unconfigured instance can set it up. A restart before setup generates a new code.
 
-| Variable | Behavior |
-| --- | --- |
-| GITHUB_USER | Required GitHub username. Use a fresh data volume for a different account. |
-| EXTRA_RELEASE_REPOS | Optional comma-separated owner/repository names. Previously discovered repositories remain tracked. |
-| SYNC_INTERVAL | Seconds between scans. Defaults to 14400 with a minimum of 300. |
-| HOST_PORT | Defaults to 8789. |
-| HOST_IP | Defaults to 127.0.0.1. Keep the service local. |
-| DESK_AUTH | Defaults to on. Only use off in an isolated trusted environment. |
+## Existing installations using configure.py
 
-The dashboard uses HTTP Basic authentication. Keep it on loopback and use an SSH tunnel for remote administration. Avoid exposing the port to the internet. For a remote Docker host, run `ssh -N -L 8789:127.0.0.1:8789 user@host` on your computer and open the same local URL.
+Keep your existing project folder, .env, secrets/ directory and named database volume. Use the legacy Compose file for every command, including upgrades.
 
-Keep the secrets directory private (mode 0700). Compose mounts each file read-only for the unprivileged container user. Store backup credentials separately. To rotate either credential, replace the corresponding file in secrets/ with a readable file inside that private directory and recreate the container. Never commit secrets, .env or database files.
+```sh
+docker compose -f compose.legacy.yaml up -d --build
+```
 
-## Data and limits
+This reuses GITHUB_USER, EXTRA_RELEASE_REPOS, SYNC_INTERVAL, DESK_AUTH and the mounted secret files. New browser installs use a different configuration volume. The standard Compose file refuses setup when it detects existing account data or a legacy username. Keep the same GitHub account for each database.
 
-The named volume desk_data contains /data/geniedesk.db. Stop the service before copying its data. Use `docker compose down` to stop and retain the volume. Adding `-v` deletes the volume.
+## Storage and recovery
 
-Search handles up to 1,000 authored public issues. Incomplete searches retain the last issue cache. Each scan checks up to 30 recent releases per repository including prereleases. State changes between polls can be missed. The reply suggestion is based on the latest human comment.
+The desk_data volume contains geniedesk.db. The desk_config volume contains settings.json including the GitHub token in plaintext and a salted dashboard password verifier. Protect this volume and encrypt backups. Keep configuration out of source control. Stop the service before backing up or restoring both volumes together. Running docker compose down retains volumes. Adding -v deletes them.
 
-Run `python3 -m unittest discover -s tests -v` for offline tests. Docker Compose is the initial packaging target. CasaOS and ReCasaOS integration still needs testing.
+If the token expires, stop the service, replace the token field in settings.json in the private configuration volume and restart. The wizard only runs at first installation. A settings editor and password recovery interface are still pending.
+
+## Limits and tests
+
+Search handles up to 1,000 authored public issues. Incomplete searches retain the previous cache. Each scan checks up to 30 recent releases per repository, including prereleases. State changes between scans can be missed. Reply suggestions use the latest human comment. Previously discovered repositories remain tracked.
+
+Run `python3 -m unittest discover -s tests -v` with Python 3.11+ for offline tests. CI also checks Docker Compose and exercises the wizard and inbox in Chromium using simulated GitHub access. CasaOS and ReCasaOS still need live testing.
 
 MIT License © 2026 Michael Cavallo

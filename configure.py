@@ -30,7 +30,7 @@ def main():
         path.chmod(0o444)
     with open(".env", "x", encoding="utf-8") as file:
         file.write(f"GITHUB_USER={user}\nEXTRA_RELEASE_REPOS=\nSYNC_INTERVAL=14400\n")
-    print("Configured. Run docker compose up -d --build and sign in as admin.")
+    print("Configured. Run docker compose -f compose.legacy.yaml up -d --build and sign in as admin.")
 
 
 if __name__ == "__main__":

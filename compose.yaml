@@ -4,17 +4,12 @@ services:
     build: .
     image: geniedesk:dev
     environment:
-      GITHUB_USER: "${GITHUB_USER:?Run python3 configure.py first}"
-      EXTRA_RELEASE_REPOS: "${EXTRA_RELEASE_REPOS:-}"
-      SYNC_INTERVAL: "${SYNC_INTERVAL:-14400}"
-      DESK_AUTH: "${DESK_AUTH:-on}"
+      LEGACY_USER: "${GITHUB_USER:-}"
     ports:
       - "${HOST_IP:-127.0.0.1}:${HOST_PORT:-8789}:8789"
     volumes:
       - desk_data:/data
-    secrets:
-      - github_token
-      - desk_password
+      - desk_config:/config
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -30,8 +25,4 @@ services:
         max-file: "3"
 volumes:
   desk_data:
-secrets:
-  github_token:
-    file: ./secrets/github_token
-  desk_password:
-    file: ./secrets/desk_password
+  desk_config:

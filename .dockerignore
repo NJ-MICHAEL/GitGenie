@@ -2,3 +2,6 @@
 !app.py
 !icon.svg
 !Dockerfile
+!onboarding.py
+!setup.html
+!setup.js

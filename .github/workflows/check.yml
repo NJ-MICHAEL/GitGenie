@@ -13,13 +13,17 @@ jobs:
       - run: python -m unittest discover -s tests -v
       - name: Test isolated Compose startup with dummy credentials
         run: |
+          docker compose config --quiet
+          docker compose build
+          docker compose up -d --wait --wait-timeout 90
+          curl -fsS http://127.0.0.1:8789/ | grep -q "Connect GitHub"
+          docker compose down
           mkdir -m 700 secrets
           echo dummy > secrets/github_token
           echo temporary-test-password > secrets/desk_password
           echo GITHUB_USER=example > .env
-          docker compose config --quiet
-          docker compose build
-          docker compose run --rm --no-deps --entrypoint python geniedesk -c '
+          docker compose -f compose.legacy.yaml config --quiet
+          docker compose -f compose.legacy.yaml run --rm --no-deps --entrypoint python geniedesk -c '
           import app, threading, urllib.request, urllib.error
           app.synchronize = lambda: None
           app.validate_config()
@@ -35,3 +39,14 @@ jobs:
               else:
                   raise AssertionError("Missing authentication")
               server.shutdown()'
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python -m pip install playwright==1.51.0
+      - run: python -m playwright install chromium
+      - run: PYTHONPATH=. python tests/browser_check.py

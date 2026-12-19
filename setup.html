@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Set up GenieDesk</title><link rel="icon" href="/icon.svg?v=3">
+<style>
+{{CSS}}
+body{background:radial-gradient(ellipse at top left,#aa56b820,transparent 60%),var(--bg);min-height:100vh}
+main{max-width:900px;padding:clamp(16px,6vh,72px) 20px}
+.wizard{display:grid;grid-template-columns:32% 1fr;background:var(--card);border-radius:24px;overflow:hidden;box-shadow:0 24px 70px #25113a19;border:1px solid var(--border)}
+aside{background:linear-gradient(155deg,#1b1034,#411952 65%,#762554);color:white;padding:40px 30px}
+aside img{display:block;width:104px;margin-bottom:12px}
+aside strong{font-size:30px;letter-spacing:-1px}
+aside span{color:var(--gold)}
+ol{list-style:none;padding:0;margin:46px 0 0;display:grid;gap:24px}
+li{color:#dfcfe9;display:flex;align-items:center;gap:10px;font-size:14px}
+li b{display:grid;place-items:center;border:1px solid #b888c7;width:27px;height:27px;border-radius:50%;font-size:13px}
+li[aria-current]{font-weight:650;color:white}
+li[aria-current] b{background:var(--gold);color:#39184a;border-color:transparent}
+form{display:block;margin:0;padding:clamp(20px,5vw,44px);min-width:0}
+h1{font-size:26px;letter-spacing:-.7px}
+p{line-height:1.55;color:var(--muted);margin:9px 0 18px}
+label{display:block;margin:20px 0 7px;font-weight:600;font-size:14px}
+input,select{width:100%;min-width:0;box-sizing:border-box;padding:12px;background:var(--bg)}
+small{display:block;line-height:1.55;margin-top:6px;font-size:13px}
+a{color:var(--accent);font-weight:600;text-decoration:underline}
+nav{display:flex;align-items:center;gap:12px;margin-top:30px}
+nav .sync-button{margin-left:auto;padding-inline:22px}
+[hidden],#error:empty{display:none}
+button:disabled{opacity:.65}
+@media(max-width:700px){
+.wizard{display:block}aside{padding:20px}aside img{display:inline-block;width:52px;vertical-align:middle;margin:0 10px 0 0}
+aside strong{font-size:24px}ol{display:flex;margin:16px 0 0;justify-content:space-between;gap:5px}
+li{font-size:12px;gap:4px}li b{width:20px;height:20px;font-size:11px}main{padding:12px}}
+</style><script src="/setup.js" defer></script></head>
+<body><main><div class="wizard">
+<aside><img src="/icon.svg?v=3" alt=""><strong>Genie<span>Desk</span></strong>
+<ol><li aria-current="step"><b>1</b>GitHub</li><li><b>2</b>Tracking</li><li><b>3</b>Sign-in</li></ol></aside>
+<form method="post" action="/setup">
+<input name="csrf" type="hidden" value="{{CSRF}}">
+<div class="warning" id="error" role="alert">{{ERROR}}</div>
+<section>
+<h1 tabindex="-1">Connect GitHub</h1>
+<p>Track public issues you’ve opened across GitHub.</p>
+<label for="code">Setup code</label><input id="code" name="code" required autocomplete="off" spellcheck="false">
+<small>Find the code in the latest GenieDesk container logs.</small>
+<label for="user">GitHub username</label><input id="user" name="user" placeholder="octocat" required maxlength="39" autocapitalize="none" spellcheck="false">
+<label for="token">GitHub token</label><input type="password" name="token" id="token" autocomplete="off" required minlength="10" maxlength="255">
+<small><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">Create a fine-grained token ↗</a> with read-only access to public repositories. No additional permissions are needed.</small>
+</section>
+<section>
+<h1 tabindex="-1">Choose what to track</h1>
+<p>GenieDesk follows discussions, status changes and releases for repositories where you’ve opened issues.</p>
+<label for="repos">Additional release repositories (optional)</label>
+<input id="repos" name="repos" placeholder="owner/project, owner/another" maxlength="750" autocapitalize="none" spellcheck="false">
+<small>Separate repositories with commas. Releases include prereleases.</small>
+<label for="interval">Check GitHub</label><select name="interval" id="interval">
+<option value="1800">Every 30 minutes</option><option value="3600">Every hour</option>
+<option value="14400" selected>Every 4 hours</option><option value="43200">Every 12 hours</option><option value="86400">Daily</option>
+</select><small>You can also sync manually from your dashboard.</small>
+</section>
+<section>
+<h1 tabindex="-1">Protect your dashboard</h1>
+<p>When your browser prompts you, sign in as <strong>admin</strong> with the password you create here.</p>
+<label for="password">Dashboard password</label>
+<input id="password" name="password" type="password" minlength="12" maxlength="128" required autocomplete="new-password">
+<small>Use at least 12 characters and keep it separate from your token.</small>
+<label for="confirm">Confirm password</label><input id="confirm" name="confirm" type="password" required autocomplete="new-password">
+<p>GenieDesk will verify GitHub access and start the first scan. Existing replies and releases will be marked as read.</p>
+</section>
+<nav><button type="button" id="back" hidden>Back</button><button type="submit" class="sync-button">Finish setup</button></nav>
+</form></div></main></body></html>
