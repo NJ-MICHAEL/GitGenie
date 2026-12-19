@@ -1,0 +1,48 @@
+name: Validate CasaOS store submission
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/validate-casaos.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: njmike73/CasaOS-AppStore
+          ref: 7f1053696d496422c565efc0858a95de0ebf8b2c
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: docker/setup-qemu-action@v3
+      - name: Validate exact store Compose and anonymous image pull
+        working-directory: Apps/GitGenie
+        run: |
+          docker compose config -q
+          for arch in amd64 arm64; do
+            export DOCKER_DEFAULT_PLATFORM=linux/$arch
+            docker compose -p gitgenie-store-test pull
+            docker compose -p gitgenie-store-test up -d --wait --wait-timeout 120
+            trap 'docker compose -p gitgenie-store-test down -v' EXIT
+            test "$(curl -fsS http://127.0.0.1:8789/health)" = OK
+            curl -fsS http://127.0.0.1:8789/ | grep -q "Connect GitHub"
+            docker compose -p gitgenie-store-test down -v
+            trap - EXIT
+            echo "PASS: clean $arch store install"
+          done
+      - name: Build store output for GitGenie with official builder
+        run: |
+          stage="$(mktemp -d)"
+          mkdir -p "$stage/Apps"
+          cp -a Apps/GitGenie "$stage/Apps/"
+          cp store-config.json supported-languages.json "$stage/"
+          SOURCE_DIR="$stage" OUTPUT_DIR="$RUNNER_TEMP/gitgenie-dist" BASE_URL=https://cdn.jsdelivr.net/gh/IceWhaleTech/CasaOS-AppStore@gh-pages ./scripts/build_dist.sh
+          test -f "$RUNNER_TEMP/gitgenie-dist/apps/io.github.njmike73.gitgenie/docker-compose.yml"
+          test -f "$RUNNER_TEMP/gitgenie-dist/apps/io.github.njmike73.gitgenie/meta.json"
+          docker compose -f "$RUNNER_TEMP/gitgenie-dist/apps/io.github.njmike73.gitgenie/docker-compose.yml" config -q
+          echo "PASS: generated store package"

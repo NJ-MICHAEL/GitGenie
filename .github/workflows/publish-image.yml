@@ -1,8 +1,5 @@
 name: Publish container image
 on:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/publish-image.yml']
   release:
     types: [published]
   workflow_dispatch:
@@ -22,7 +19,7 @@ jobs:
       - name: Select release tag
         id: version
         env:
-          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.version || 'v0.4.0' }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.version }}
         run: |
           [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
@@ -63,7 +60,7 @@ jobs:
           for arch in amd64 arm64; do
             docker run --rm -d --platform "linux/$arch" --name gitgenie-smoke -p 127.0.0.1:8789:8789 "$IMAGE"
             trap 'docker rm -f gitgenie-smoke >/dev/null 2>&1 || true' EXIT
-            curl --fail --retry 20 --retry-delay 2 --retry-connrefused http://127.0.0.1:8789/health
+            curl --fail --retry 20 --retry-delay 2 --retry-all-errors --connect-timeout 5 http://127.0.0.1:8789/health
             curl -fsS http://127.0.0.1:8789/ | grep -q "Connect GitHub"
             docker rm -f gitgenie-smoke
             trap - EXIT
