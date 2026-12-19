@@ -1,44 +1,56 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="512" height="512" role="img" aria-labelledby="title">
-  <title id="title">GenieDesk jeweled bottle</title>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 128 128" width="512" height="512" role="img" aria-labelledby="title">
+  <title id="title">GenieDesk — painted purple bottle with a curl of pink smoke</title>
   <defs>
-    <radialGradient id="sky" cx=".47" cy=".42" r=".72">
-      <stop stop-color="#562673"/><stop offset="1" stop-color="#160e32"/>
+    <radialGradient id="night" cx=".5" cy=".48" r=".68">
+      <stop stop-color="#672467"/><stop offset=".66" stop-color="#2c134b"/><stop offset="1" stop-color="#120e2d"/>
     </radialGradient>
-    <linearGradient id="glass">
-      <stop stop-color="#77216b"/><stop offset=".28" stop-color="#fb5da6"/>
-      <stop offset=".43" stop-color="#ff9dc2"/><stop offset=".7" stop-color="#de3984"/>
-      <stop offset="1" stop-color="#81175e"/>
+    <linearGradient id="brass">
+      <stop stop-color="#b56425"/><stop offset=".16" stop-color="#ffdd7e"/><stop offset=".32" stop-color="#fff5b9"/><stop offset=".61" stop-color="#e79434"/><stop offset=".83" stop-color="#ffdf77"/><stop offset="1" stop-color="#bf661d"/>
     </linearGradient>
-    <linearGradient id="gold">
-      <stop stop-color="#e49745"/><stop offset=".38" stop-color="#fff2ac"/>
-      <stop offset=".68" stop-color="#ffd379"/><stop offset="1" stop-color="#e58b37"/>
+    <linearGradient id="rose">
+      <stop stop-color="#690449"/><stop offset=".18" stop-color="#d71860"/><stop offset=".34" stop-color="#ff799f"/><stop offset=".52" stop-color="#f33677"/><stop offset=".82" stop-color="#a10853"/><stop offset="1" stop-color="#f94680"/>
     </linearGradient>
-    <radialGradient id="violet" cx=".36" cy=".24" r=".8">
-      <stop stop-color="#ba7aff"/><stop offset=".52" stop-color="#7232bd"/>
-      <stop offset="1" stop-color="#371564"/>
+    <radialGradient id="enamel" cx=".32" cy=".24" r=".8">
+      <stop stop-color="#d377e9"/><stop offset=".33" stop-color="#932ebd"/><stop offset=".72" stop-color="#581179"/><stop offset="1" stop-color="#26093f"/>
     </radialGradient>
-    <style>
-      @media (max-width: 32px) {
-        .detail { display: none }
-      }
-    </style>
+    <linearGradient id="mist" x1="0" y1="1" x2=".65" y2="0">
+      <stop stop-color="#fff4ff"/><stop offset=".45" stop-color="#ff9dd7"/><stop offset=".79" stop-color="#ff6dc9"/><stop offset="1" stop-color="#ff7adb" stop-opacity="0"/>
+    </linearGradient>
+    <g id="petal" stroke="#ffda79" stroke-width="1.1">
+      <path d="M0-9C-2-5-7-4-7 1C-7 5-3 7 0 9C3 7 7 5 7 1C7-4 2-5 0-9Z" fill="#ba1049"/>
+      <path d="M0-5Q-8 1 0 5Q8 1 0-5Z" fill="#511670"/>
+      <circle r="1.7" fill="#55e0cc" stroke="none"/>
+    </g>
+    <style>@media (max-width:32px){.fine{display:none}}</style>
   </defs>
-  <rect width="128" height="128" rx="29" fill="url(#sky)"/>
-  <path fill="#fff1ad" d="M30 32Q31 42 40 43Q31 44 30 54Q29 44 20 43Q29 42 30 32M97 15Q98 22 105 23Q98 24 97 31Q96 24 89 23Q96 22 97 15"/>
-  <g stroke="url(#gold)" stroke-width="2.7" stroke-linejoin="round">
-    <path fill="url(#glass)" d="M49 20Q46 17 49 14Q64 5 79 14Q82 17 79 20L73 25Q68 43 76 54L88 63H40L52 54Q60 43 55 25Z"/>
-    <path fill="#562190" d="M47 17Q64 13 81 17Q79 22 73 25H55Q49 22 47 17Z"/>
-    <path fill="url(#violet)" d="M42 99Q45 108 37 112Q34 116 43 117H85Q94 116 91 112Q83 108 86 99Z"/>
-    <path fill="url(#violet)" d="M64 56C43 56 22 64 22 81S40 105 64 105S106 98 106 81S85 56 64 56Z"/>
-    <path fill="url(#glass)" d="M23 76Q64 66 105 76Q108 83 104 89Q64 99 24 89Q20 83 23 76Z"/>
-    <path fill="#562190" d="M52 50Q64 47 76 50L78 55Q64 52 50 55Z"/>
-    <path class="detail" fill="#4a206e" d="M47 73L55 82L47 92L39 82ZM81 73L89 82L81 92L73 82Z"/>
-    <path fill="#24bcb9" d="M64 67L76 82L64 97L52 82Z"/>
+  <rect width="128" height="128" rx="28" fill="url(#night)"/>
+  <ellipse cx="64" cy="118" rx="35" ry="4" fill="#100821" opacity=".55"/>
+  <!-- Pedestal, glass and flared mouth -->
+  <g stroke="url(#brass)" stroke-linejoin="round" stroke-width="1.5">
+    <path fill="url(#rose)" d="M44 102Q49 109 39 114Q35 117 42 118Q64 121 86 118Q93 117 89 114Q79 109 84 102Z"/>
+    <path fill="url(#enamel)" d="M58 59C57 67 29 69 28 87Q26 110 64 110Q102 110 100 87C99 69 71 67 70 59Z"/>
+    <path fill="url(#rose)" d="M51 29Q50 33 55 35C60 39 60 56 54 64Q64 67 74 64C68 56 68 39 73 35Q78 33 77 29Z"/>
+    <ellipse cx="64" cy="29" rx="13" ry="2.6" fill="#3b0e48"/>
+    <path fill="#601177" d="M56 36Q64 38 72 36L71 40Q64 42 57 40Z M56 59Q64 61 72 59L74 63Q64 66 54 63Z"/>
+    <path fill="url(#rose)" d="M30 81Q64 87 98 81Q101 87 99 94Q64 102 29 94Q27 87 30 81Z"/>
   </g>
-  <path fill="#edfff6" d="M64 73L68 81L64 90L60 81Z"/>
-  <path class="detail" fill="none" stroke="#ffdb83" stroke-width="2.5" stroke-linecap="round" d="M49 111H79M41 67L48 62L53 67L64 59L75 67L80 62L87 67M60 30L60 41"/>
-  <g class="detail" fill="#ffec9a">
-    <circle cx="31" cy="82" r="3"/><circle cx="97" cy="82" r="3"/>
-    <circle cx="47" cy="82" r="2.5"/><circle cx="81" cy="82" r="2.5"/>
+  <g class="fine" fill="none" stroke="#ffda83" stroke-width="1.25" stroke-linejoin="round">
+    <path d="M34 77Q40 82 45 73Q49 85 56 72Q64 84 72 72Q79 85 83 73Q88 82 94 77"/>
+    <path d="M46 71Q64 76 82 71M39 101Q64 111 89 101M42 114Q64 117 86 114"/>
+    <path d="M64 43L61 51L64 57L67 51Z" fill="#590a70"/>
+    <path d="M58 65Q64 72 70 65" fill="#ef2960"/>
   </g>
+  <g class="fine">
+    <use xlink:href="#petal" transform="translate(35 88) scale(.63 .86)"/>
+    <use xlink:href="#petal" transform="translate(48 90) scale(.89 1)"/>
+    <use xlink:href="#petal" transform="translate(80 90) scale(.89 1)"/>
+    <use xlink:href="#petal" transform="translate(93 88) scale(.63 .86)"/>
+  </g>
+  <use xlink:href="#petal" transform="translate(64 91) scale(1.25 1.26)"/>
+  <path fill="#fff5e8" opacity=".53" d="M59 42Q62 52 58 58Q60 51 59 42M32 80Q36 71 53 69Q39 74 32 80"/>
+  <!-- Rising blush smoke -->
+  <path fill="url(#mist)" opacity=".38" d="M64 30C45 23 52 12 72 12S92 4 84 1C110 4 102 20 82 21S66 27 64 30Z"/>
+  <path fill="url(#mist)" d="M63 30C66 25 50 23 56 16C63 8 87 18 86 4C100 18 77 21 68 20S72 25 65 30Z"/>
+  <path fill="url(#mist)" d="M65 30C74 21 49 22 55 12Q58 7 71 8Q52 11 62 17C74 23 72 27 65 30Z"/>
+  <path fill="#fff1c7" d="M37 38Q38 45 44 46Q38 47 37 54Q36 47 30 46Q36 45 37 38M91 28Q92 33 96 34Q92 35 91 40Q90 35 86 34Q90 33 91 28"/>
 </svg>
