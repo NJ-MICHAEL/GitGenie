@@ -31,23 +31,13 @@ For a remote Docker host, run `ssh -N -L 8789:127.0.0.1:8789 user@host` on your 
 
 Sign in as `admin` with the existing dashboard password. Session cookies are host-only, HttpOnly and SameSite=Strict, and Secure for HTTPS/non-loopback hosts. Direct localhost or loopback SSH-tunnel access uses separate local-only cookie names for HTTP compatibility; sessions expire after 12 hours or a container restart. Five failed sign-in attempts within one minute temporarily throttle further attempts. Sign out to end your session. Settings requires your current password to make changes. Change the sync interval, additional release repositories, repository exclusions, GitHub token or password. The old token is never displayed. Changing the dashboard password invalidates every session. GitHub account changes require a fresh database.
 
-## Upgrading from GenieDesk
+## Upgrading GitGenie
 
-GitGenie was previously named GenieDesk. The database filename is deliberately unchanged for compatibility. Keep both database and configuration volumes when upgrading. An existing browser-configured Compose project must keep its original project name or explicitly map its existing volumes. Stop the old service before starting the renamed service on the same port.
-
-## Existing installations using configure.py
-
-Keep your existing project folder, .env, secrets/ directory and named database volume. Use the legacy Compose file for every command, including upgrades.
-
-```sh
-docker compose -f compose.legacy.yaml up -d --build
-```
-
-This reuses GITHUB_USER, EXTRA_RELEASE_REPOS, SYNC_INTERVAL, DESK_AUTH and the mounted secret files. New browser installs use a different configuration volume. The standard Compose file refuses setup when it detects existing account data or a legacy username. Keep the same GitHub account for each database. Legacy secret-file installations retain their existing HTTP Basic authentication and file-based settings; use a localhost SSH tunnel or HTTPS for them.
+Back up both persistent volumes before upgrading. Keep the existing Compose project name and volume mappings so your settings and database are preserved.
 
 ## Storage and recovery
 
-The desk_data volume contains geniedesk.db. The desk_config volume contains settings.json including the GitHub token in plaintext and a salted dashboard password verifier. Protect this volume and encrypt backups. Keep configuration out of source control. Stop the service before backing up or restoring both volumes together. Running docker compose down retains volumes. Adding -v deletes them.
+The `desk_data` volume contains the SQLite database. The desk_config volume contains settings.json including the GitHub token in plaintext and a salted dashboard password verifier. Protect this volume and encrypt backups. Keep configuration out of source control. Stop the service before backing up or restoring both volumes together. Running docker compose down retains volumes. Adding -v deletes them.
 
 If the token expires, sign in to Settings and supply a replacement read-only token. Browser-configured users can change passwords in Settings. The wizard only runs at first installation. If you forget the dashboard password, restore your configuration from backup; a password reset flow is not included.
 
