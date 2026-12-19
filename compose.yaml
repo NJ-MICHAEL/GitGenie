@@ -1,0 +1,37 @@
+name: geniedesk
+services:
+  geniedesk:
+    build: .
+    image: geniedesk:dev
+    environment:
+      GITHUB_USER: "${GITHUB_USER:?Run python3 configure.py first}"
+      EXTRA_RELEASE_REPOS: "${EXTRA_RELEASE_REPOS:-}"
+      SYNC_INTERVAL: "${SYNC_INTERVAL:-14400}"
+      DESK_AUTH: "${DESK_AUTH:-on}"
+    ports:
+      - "${HOST_IP:-127.0.0.1}:${HOST_PORT:-8789}:8789"
+    volumes:
+      - desk_data:/data
+    secrets:
+      - github_token
+      - desk_password
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8789/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    logging:
+      options:
+        max-size: "5m"
+        max-file: "3"
+volumes:
+  desk_data:
+secrets:
+  github_token:
+    file: ./secrets/github_token
+  desk_password:
+    file: ./secrets/desk_password
