@@ -37,9 +37,9 @@ with tempfile.TemporaryDirectory() as tmp:
         expect(page.locator(".inbox>h2")).to_have_text("Open issues")
         for width in (375, 1280):
             page.set_viewport_size({"width": width, "height": 850})
-            for key in ("unread", "closed", "all", "repos", "activity", "releases", "open"):
+            for key in ("unread", "closed", "all", "repos", "activity", "releases", "submitted", "incoming", "pulls", "open"):
                 page.click(f'nav a[href$="={key}"]')
-                expect(page.locator("nav [aria-current]")).to_have_attribute("href", f"/?{'view' if key in ('repos','activity','releases') else 'state'}={key}")
+                expect(page.locator("nav [aria-current]")).to_have_attribute("href", f"/?{'view' if key in ('repos','activity','releases','submitted','incoming','pulls') else 'state'}={key}")
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         browser.close()
         server.shutdown()

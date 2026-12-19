@@ -2,7 +2,11 @@
 
 # GitGenie
 
-A self-hosted inbox for your public GitHub issues. Find unread replies, see which issues closed or reopened, and follow releases across repositories. Reading an update here changes only your local dashboard.
+A self-hosted inbox for your public GitHub issues and repositories. Find unread replies, see which issues closed or reopened, and follow releases across repositories. Reading an update here changes only your local dashboard.
+
+## Maintainer dashboard (0.3 development preview)
+
+Your public, personally owned repositories now appear automatically, even when they have no issues. Incoming reports from other users and your submitted issues have separate views; pull requests in your repositories have their own list. Release monitoring includes owned repositories. Existing databases and read receipts are retained, and historical incoming discussion replies are baselined on first upgrade. New incoming reports appear in the open issue count; comments are tracked for unread replies, not PR reviews. Private repositories and organization-owned repositories are not automatically discovered. Per-repository opt-out and PR review notifications are not yet implemented.
 
 ## First installation
 
@@ -43,8 +47,8 @@ If the token expires, stop the service, replace the token field in settings.json
 
 ## Limits and tests
 
-Search handles up to 1,000 authored public issues. Incomplete searches retain the previous cache. Each scan checks up to 30 recent releases per repository, including prereleases. State changes between scans can be missed. Reply suggestions use the latest human comment. Previously discovered repositories remain tracked.
+Each search handles up to 1,000 matching public issues or pull requests. Repository discovery is capped at 10,000 public owned repositories. Incomplete searches retain the previous cache. Each scan checks up to 30 recent releases per repository, including prereleases. State changes between scans can be missed. Reply suggestions use the latest human comment. Previously discovered repositories remain tracked.
 
-Run `python3 -m unittest discover -s tests -v` with Python 3.11+ for offline tests. CI also checks Docker Compose and exercises the wizard and inbox in Chromium using simulated GitHub access. CasaOS and ReCasaOS still need live testing.
+Run `python3 -m unittest discover -s tests -v` with Python 3.11+ for offline tests. CI also checks Docker Compose and exercises the wizard and inbox in Chromium using simulated GitHub access. The 0.2 preview was live-tested on ReCasaOS with native HTTPS; 0.3 maintainer features require live validation.
 
 MIT License © 2026 Michael Cavallo

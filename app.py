@@ -167,7 +167,7 @@ def fetch_comments(issue):
             url,
             headers={
                 "Authorization": "Bearer " + github_token(),
-                "User-Agent": "GitGenie/0.2.0-dev",
+                "User-Agent": "GitGenie/0.3.0-dev",
                 "Accept": "application/vnd.github+json",
                 "X-GitHub-Api-Version": "2022-11-28"
             }
@@ -238,7 +238,7 @@ def get_read_ids():
         ).fetchall())
 
 
-def save_comment_snapshot(issues):
+def save_comment_snapshot(issues, maintainer=None):
     with connect() as db:
         db.execute("BEGIN IMMEDIATE")
 
@@ -264,6 +264,17 @@ def save_comment_snapshot(issues):
                 flush=True
             )
 
+        # Existing installations discover historical incoming discussions on upgrade.
+        # Establish their baseline once without changing read receipts for submitted issues.
+        if maintainer is not None and not db.execute(
+            "SELECT 1 FROM cache WHERE key='maintainer'"
+        ).fetchone():
+            db.executemany(
+                "INSERT OR IGNORE INTO comment_reads VALUES (?, ?)",
+                [(i["id"], c["id"]) for i in issues if i.get("incoming")
+                 for c in external_comments(i)]
+            )
+
         changes = record_state_changes(db, issues)
 
         if changes:
@@ -279,6 +290,8 @@ def save_comment_snapshot(issues):
             "comment_tracking_initialized": True
         }
 
+        if maintainer is not None:
+            values["maintainer"] = maintainer
         db.executemany(
             "INSERT OR REPLACE INTO cache VALUES (?, ?)",
             [(k, json.dumps(v)) for k, v in values.items()]
@@ -380,7 +393,7 @@ def render_discussion(issue, reads):
         )
 
         if comment["self"]:
-            role = "Issue author"
+            role = "Repository maintainer" if issue.get("incoming") else "Issue author"
 
         body = escape(comment["body"])
 
@@ -580,8 +593,8 @@ def render_issue_events(unread, events):
 
 
 
-def watched_repositories(issues):
-    repos = {i["repo"] for i in issues}
+def watched_repositories(issues, owned=()):
+    repos = {i["repo"] for i in issues} | set(owned)
 
     extra = os.getenv(
         "EXTRA_RELEASE_REPOS",
@@ -611,7 +624,7 @@ def fetch_releases(repo):
         "?per_page=30",
         headers={
             "Authorization": "Bearer " + github_token(),
-            "User-Agent": "GitGenie/0.2.0-dev",
+            "User-Agent": "GitGenie/0.3.0-dev",
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28"
         }
@@ -706,8 +719,8 @@ def record_releases(repo, releases, checked):
     return count
 
 
-def sync_releases(issues):
-    repos = watched_repositories(issues)
+def sync_releases(issues, owned=()):
+    repos = watched_repositories(issues, owned)
     total = 0
     warnings = []
 
@@ -895,70 +908,104 @@ def render_release_panel(unread, watched, events, cache):
     return "".join(parts)
 
 
-def synchronize():
-    issues = []
-    for page in range(1, 11):
-        query = urllib.parse.urlencode({
-            "q": f"is:issue is:public author:{USER}",
-            "sort": "updated",
-            "order": "desc",
-            "per_page": 100,
-            "page": page
+def github_get(path, params):
+    request = urllib.request.Request(
+        "https://api.github.com" + path + "?" + urllib.parse.urlencode(params),
+        headers={
+            "User-Agent": "GitGenie/0.3.0-dev",
+            "Authorization": "Bearer " + github_token(),
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28"
+        }
+    )
+    with urllib.request.urlopen(request, timeout=30) as response:
+        value = json.load(response)
+        if path == "/search/issues":
+            print("GitHub search API: limit=" + str(response.headers.get("X-RateLimit-Limit")) +
+                  ", remaining=" + str(response.headers.get("X-RateLimit-Remaining")), flush=True)
+        return value
+
+
+def discover_owned_repositories():
+    repos = {}
+    for page in range(1, 101):
+        batch = github_get("/users/" + urllib.parse.quote(USER, safe="") + "/repos", {
+            "type": "owner", "sort": "full_name", "per_page": 100, "page": page
         })
+        if not isinstance(batch, list):
+            raise RuntimeError("Invalid repository response")
+        for repo in batch:
+            name = repo["full_name"]
+            if (repo.get("private") is False and
+                    name.split("/", 1)[0].casefold() == USER.casefold() and
+                    re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+", name)):
+                repos[name.casefold()] = {"name": name, "archived": bool(repo.get("archived"))}
+        if len(batch) < 100:
+            return sorted(repos.values(), key=lambda r: r["name"].casefold())
+    raise RuntimeError("Owned repository pagination limit reached")
 
-        request = urllib.request.Request(
-            "https://api.github.com/search/issues?" + query,
-            headers={
-                "User-Agent": "GitGenie/0.2.0-dev",
-                "Authorization": "Bearer " + github_token(),
-                "Accept": "application/vnd.github+json",
-                "X-GitHub-Api-Version": "2022-11-28"
-            }
-        )
 
-        with urllib.request.urlopen(request, timeout=30) as response:
-            result = json.load(response)
-            print(
-                "GitHub search API: limit=" +
-                str(response.headers.get("X-RateLimit-Limit")) +
-                ", remaining=" +
-                str(response.headers.get("X-RateLimit-Remaining")),
-                flush=True
-            )
-
-        if result["incomplete_results"] or result["total_count"] > 1000:
+def search_items(query):
+    unique = {}
+    expected = None
+    for page in range(1, 11):
+        result = github_get("/search/issues", {
+            "q": query, "sort": "updated", "order": "desc", "per_page": 100, "page": page
+        })
+        total = result["total_count"]
+        if result["incomplete_results"] or total > 1000 or (expected is not None and total != expected):
             raise RuntimeError("Incomplete GitHub search; cached data retained")
-
+        expected = total
         for item in result["items"]:
-            issues.append({
-                "id": item["id"],
-                "number": item["number"],
-                "title": item["title"],
-                "repo": item["repository_url"].split("/repos/")[-1],
-                "state": item["state"],
-                "url": item["html_url"],
-                "created": item["created_at"],
-                "updated": item["updated_at"],
-                "comments": item["comments"],
-                "labels": [x["name"] for x in item["labels"]]
-            })
-
+            unique[item["id"]] = item
         if len(result["items"]) < 100:
             break
-
-    unique = {i["id"]: i for i in issues}
-    issues = list(unique.values())
-
-    if len(issues) != result["total_count"]:
+    if len(unique) != expected:
         raise RuntimeError("GitHub results changed during search; retry pending")
+    return list(unique.values())
+
+
+def issue_record(item, incoming=False):
+    return {
+        "id": item["id"], "number": item["number"], "title": item["title"],
+        "repo": item["repository_url"].split("/repos/")[-1],
+        "state": item["state"], "url": item["html_url"],
+        "created": item["created_at"], "updated": item["updated_at"],
+        "comments": item["comments"], "labels": [x["name"] for x in item["labels"]],
+        "author": (item.get("user") or {}).get("login", "ghost" if incoming else USER),
+        "incoming": incoming
+    }
+
+
+def synchronize():
+    owned = discover_owned_repositories()
+    owned_names = {r["name"].casefold() for r in owned}
+    submitted = search_items(f"is:issue is:public author:{USER}")
+    issues = {item["id"]: issue_record(item) for item in submitted}
+    pulls = []
+    if owned_names:
+        for item in search_items(f"is:issue is:public user:{USER} -author:{USER}"):
+            issue = issue_record(item, incoming=True)
+            if issue["repo"].casefold() in owned_names and issue["author"].casefold() != USER.casefold():
+                issues.setdefault(issue["id"], issue)
+        for item in search_items(f"is:pr is:public user:{USER}"):
+            pr = issue_record(item, incoming=True)
+            if pr["repo"].casefold() in owned_names:
+                pr["merged"] = bool((item.get("pull_request") or {}).get("merged_at"))
+                pulls.append(pr)
+    issues = list(issues.values())
+    maintainer = {"repositories": owned, "pull_requests": pulls, "last_sync": now()}
 
     print("Checking issue discussions...", flush=True)
 
     for issue in issues:
         issue["discussion"] = fetch_comments(issue)
 
-    save_comment_snapshot(issues)
-    sync_releases(issues)
+    save_comment_snapshot(issues, maintainer)
+    sync_releases(issues, [r["name"] for r in owned])
+    print(f"Maintainer sync complete: {len(owned)} repositories, "
+          f"{sum(i.get('incoming', False) for i in issues)} incoming issues, "
+          f"{len(pulls)} pull requests", flush=True)
 
     reads = get_read_ids()
 
@@ -1201,7 +1248,14 @@ def render(params):
     state = params.get("state", ["open"])[0]
     repo = params.get("repo", [""])[0]
     query = params.get("q", [""])[0]
-    repos = sorted({i["repo"] for i in issues})
+    maintainer = cache.get("maintainer", {})
+    owned = {r["name"]: r for r in maintainer.get("repositories", [])}
+    pulls = maintainer.get("pull_requests", [])
+    repos = sorted({i["repo"] for i in issues} | set(owned), key=str.casefold)
+    view = params.get("view", [""])[0]
+    if view not in ("repos", "activity", "releases", "incoming", "submitted", "pulls"):
+        view = ""
+    issue_views = ("incoming", "submitted")
 
     filtered = [
         i for i in issues
@@ -1210,6 +1264,8 @@ def render(params):
             or i["state"] == state
             or (state == "unread" and unread_comments(i, reads))
         )
+        and (view != "incoming" or i.get("incoming", False))
+        and (view != "submitted" or not i.get("incoming", False))
         and (not repo or i["repo"] == repo)
         and query.lower() in (
             i["title"] + " " + i["repo"] + " " +
@@ -1235,9 +1291,6 @@ def render(params):
         '<button class="sync-button" type="submit">↻ Sync now</button></form></div></header>',
         '<div class="desk"><nav aria-label="Dashboard">'
     ]
-    view = params.get("view", [""])[0]
-    if view not in ("repos", "activity", "releases"):
-        view = ""
     current = view or state
     title = "Issues"
     for key, name, count in [
@@ -1245,11 +1298,14 @@ def render(params):
         ("open", "Open issues", len(opened)),
         ("closed", "Closed issues", len(closed)),
         ("all", "All issues", len(issues)),
+        ("submitted", "My submitted issues", sum(not i.get("incoming", False) for i in opened)),
+        ("incoming", "Incoming issues", sum(i.get("incoming", False) for i in opened)),
+        ("pulls", "Pull requests", sum(p["state"] == "open" for p in pulls)),
         ("repos", "Repositories", len(repos)),
         ("activity", "Issue updates", unread_events),
         ("releases", "Releases", unread_releases)
     ]:
-        param = "view" if key in ("repos", "activity", "releases") else "state"
+        param = "view" if key in ("repos", "activity", "releases", "incoming", "submitted", "pulls") else "state"
         selected = ' aria-current="page"' if key == current else ""
         if selected:
             title = name
@@ -1260,10 +1316,12 @@ def render(params):
     if view == "repos":
         page.append(
             '<section id="repositories" class="activity-panel">'
-            + ('' if repos else '<p>No repositories with issues yet.</p>')
+            + ('' if repos else '<p>No repositories discovered yet.</p>')
         )
 
-        for name in repos:
+        for name in sorted(repos, key=lambda r: (r not in owned, r.casefold())):
+            own_label = "My repository" + (" · Archived" if owned[name]["archived"] else "") if name in owned else "Issue repository"
+            pr_count = sum(p["repo"] == name and p["state"] == "open" for p in pulls)
             opened_count = sum(
                 i["repo"] == name and i["state"] == "open"
                 for i in issues
@@ -1282,8 +1340,8 @@ def render(params):
             page.append(
                 f'<a class="repository-row" href="{escape(url)}">'
                 f'<strong>{escape(name)}</strong>'
-                f'<span class="meta">{opened_count} open · '
-                f'{closed_count} closed · View issues →</span>'
+                f'<span class="meta">{escape(own_label)} · {opened_count} open issues · '
+                f'{closed_count} closed · {pr_count} open PRs · View issues →</span>'
                 '</a>'
             )
 
@@ -1303,6 +1361,18 @@ def render(params):
             'in progress.</div>'
         )
 
+    if view == "pulls":
+        if not pulls:
+            page.append('<article>No pull requests found in your public repositories.</article>')
+        for pr in sorted(pulls, key=lambda p: (p["state"] != "open", -int(p["id"]))):
+            url = pr["url"] if pr["url"].startswith("https://github.com/") else "#"
+            status = "Merged" if pr.get("merged") else pr["state"].capitalize()
+            page.append('<article>'
+                        f'<span class="{escape(pr["state"])}">● {escape(status)}</span>'
+                        f'<div class="issue"><a href="{escape(url)}" target="_blank" rel="noopener noreferrer">'
+                        f'#{pr["number"]} · {escape(pr["title"])} ↗</a></div>'
+                        f'<div class="meta">{escape(pr["repo"])} · @{escape(pr["author"])} · '
+                        f'Updated {escape(pr["updated"][:10])}</div></article>')
     if view == "activity":
         page.append(target_panel(render_issue_events(unread_events, issue_events), "issue-activity", True))
     if view == "releases":
@@ -1316,10 +1386,11 @@ def render(params):
             '. Previously cached issues are retained.</div>'
         )
 
-    if view:
+    if view and view not in issue_views:
         return finish(page)
+    preserve_view = f'<input type="hidden" name="view" value="{view}">' if view in issue_views else ''
     page.append(
-        f'<form id="issues"><input name="q" aria-label="Search issues" placeholder="Search titles, labels or numbers" '
+        f'<form id="issues">{preserve_view}<input name="q" aria-label="Search issues" placeholder="Search titles, labels or numbers" '
         f'value="{escape(query)}"><select name="state" aria-label="Issue status">'
     )
 
@@ -1363,7 +1434,7 @@ def render(params):
                 'target="_blank" rel="noopener noreferrer">'
                 f'#{issue["number"]} · {escape(issue["title"])} ↗'
                 '</a></div>'
-                f'<div class="meta">Created: {issue["created"][:10]}'
+                f'<div class="meta">{("Incoming · @" + escape(issue.get("author", "ghost")) + " · ") if issue.get("incoming") else ""}Created: {issue["created"][:10]}'
                 f' · Updated: {issue["updated"][:10]}'
                 f' · {issue["comments"]} comments</div>'
             )
@@ -1380,6 +1451,8 @@ def render(params):
             page.append(f'<article>No matching issues. <a href="/?state={escape(state)}">Clear filters</a></article>')
         elif active:
             page.append('<article>Checking GitHub…</article>')
+        elif view == "incoming" and cache.get("last_sync"):
+            page.append('<article>No matching incoming issues in your public repositories.</article>')
         elif state == "unread" and cache.get("last_sync"):
             page.append('<article>You’re caught up. No unread replies.</article>')
         else:
@@ -1394,7 +1467,7 @@ def finish(page):
                  f"{INTERVAL // 60} min" if INTERVAL % 60 == 0 else f"{INTERVAL} s")
     page.append('</section></div>')
     page.append(
-        f'<footer>GitGenie v0.2.0-dev · Read-only GitHub access · '
+        f'<footer>GitGenie v0.3.0-dev · Read-only GitHub access · '
         f'Automatic sync every {frequency}'
         '</footer></main></body></html>'
     )
@@ -1460,6 +1533,11 @@ class Handler(BaseHTTPRequestHandler):
 
         if url.path == "/icon.svg":
             self.respond(APP_ICON, "image/svg+xml")
+        elif url.path == "/favicon.ico":
+            self.send_response(302)
+            self.send_header("Location", "/icon.svg")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
         elif url.path == "/health":
             self.respond(b"OK", "text/plain")
         elif url.path == "/setup.js":
