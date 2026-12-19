@@ -13,8 +13,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          repository: njmike73/CasaOS-AppStore
-          ref: f5d8cb9c5bcff77c776099d12b8b99b14c2b902f
+          repository: NJ-MICHAEL/CasaOS-AppStore
+          ref: fb086379a9926369f6423f574e78181c41299436
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -42,7 +42,7 @@ jobs:
           cp -a Apps/GitGenie "$stage/Apps/"
           cp store-config.json supported-languages.json "$stage/"
           SOURCE_DIR="$stage" OUTPUT_DIR="$RUNNER_TEMP/gitgenie-dist" BASE_URL=https://cdn.jsdelivr.net/gh/IceWhaleTech/CasaOS-AppStore@gh-pages ./scripts/build_dist.sh
-          test -f "$RUNNER_TEMP/gitgenie-dist/apps/io.github.njmike73.gitgenie/docker-compose.yml"
-          test -f "$RUNNER_TEMP/gitgenie-dist/apps/io.github.njmike73.gitgenie/meta.json"
-          docker compose -f "$RUNNER_TEMP/gitgenie-dist/apps/io.github.njmike73.gitgenie/docker-compose.yml" config -q
+          test -f "$RUNNER_TEMP/gitgenie-dist/apps/io.github.nj-michael.gitgenie/docker-compose.yml"
+          test -f "$RUNNER_TEMP/gitgenie-dist/apps/io.github.nj-michael.gitgenie/meta.json"
+          docker compose -f "$RUNNER_TEMP/gitgenie-dist/apps/io.github.nj-michael.gitgenie/docker-compose.yml" config -q
           echo "PASS: generated store package"
