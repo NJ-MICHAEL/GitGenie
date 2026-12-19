@@ -21,7 +21,7 @@ class Setup(unittest.TestCase):
         self.enterContext(patch.multiple(app, USER="", SETTINGS=None, PENDING=False,
                                         DB=str(root / "data/desk.db"), INTERVAL=14400,
                                         CSRF_TOKEN=secrets.token_urlsafe(32), SESSIONS={}, LOGIN_FAILURES=[],
-                                        SYNC_WAKE=threading.Event()))
+                                        SYNC_WAKE=threading.Event(), ALLOW_LAN_HTTP=False))
         self.enterContext(patch("builtins.print"))
         self.thread = self.enterContext(patch.object(app.threading, "Thread"))
         self.check = self.enterContext(patch.object(onboarding, "check_github"))
@@ -30,7 +30,7 @@ class Setup(unittest.TestCase):
                            confirm="example-test-pass", csrf=app.CSRF_TOKEN)
         app.bootstrap()
 
-    def request(self, path="/", form=None, password=None, cookie="", host="", forwarded=""):
+    def request(self, path="/", form=None, password=None, cookie="", host="", forwarded="", peer="127.0.0.1"):
         method = "GET" if form is None else "POST"
         body = urlencode(form or {})
         headers = [f"{method} {path} HTTP/1.0", f"Content-Length: {len(body)}",
@@ -54,7 +54,7 @@ class Setup(unittest.TestCase):
                 self.output.write(packet)
 
         sock = Socket()
-        app.Handler(sock, ("127.0.0.1", 1), None)
+        app.Handler(sock, (peer, 1), None)
         return sock.output.getvalue()
 
     def login(self, password=None):
@@ -137,6 +137,37 @@ class Setup(unittest.TestCase):
         proxied = self.request("/login", host="127.0.0.1:8789", forwarded="https")
         self.assertIn(b"Set-Cookie: __Host-gitgenie-login=", proxied)
         self.assertIn(b"; Secure; HttpOnly;", proxied)
+
+    def test_lan_http_opt_in(self):
+        host = "192.168.1.50:8789"
+        peer = "192.168.1.22"
+        self.assertIn(b"403 LAN HTTP", self.request(host=host, peer=peer))
+        self.assertIn(b"403 LAN HTTP", self.request("/setup", self.fields, host=host, peer=peer))
+        self.assertIn(b"200 OK", self.request("/health", host=host, peer=peer))
+        with patch.object(app, "ALLOW_LAN_HTTP", True):
+            self.assertIn(b"LAN HTTP is unencrypted", self.request(host=host, peer=peer))
+            self.assertIn(b"403 LAN HTTP", self.request(host=host, peer="8.8.8.8"))
+            self.assertIn(b"303 See Other", self.request("/setup", self.fields, host=host, peer=peer))
+            page = self.request("/login", host=host, peer=peer)
+            self.assertIn(b"LAN HTTP is unencrypted", page)
+            self.assertIn(b"Set-Cookie: gitgenie-login-lan=", page)
+            self.assertNotIn(b"; Secure;", page)
+            nonce = re.search(rb"gitgenie-login-lan=([A-Za-z0-9_-]+);", page)[1].decode()
+            response = self.request("/login", {"nonce": nonce, "username": "admin", "password": self.fields["password"]},
+                                    cookie="gitgenie-login-lan=" + nonce, host=host, peer=peer)
+            self.assertIn(b"303 See Other", response)
+            token = re.search(rb"gitgenie-lan=([A-Za-z0-9_-]+);", response)[1].decode()
+            self.assertIn(b"Open issues", self.request(cookie="gitgenie-lan=" + token, host=host, peer=peer))
+            self.assertIn(b"Location: /login", self.request(cookie=app.SESSION_COOKIE + "=" + token, host=host, forwarded="https"))
+            self.assertIn(b"Location: /login", self.request(cookie="gitgenie-loopback=" + token, host="localhost"))
+            self.assertIn(b"403 LAN HTTP", self.request(cookie="gitgenie-lan=" + token, host=host, peer="8.8.8.8"))
+            for authority in ("8.8.8.8:8789", "example.test", "100.64.0.1:8789"):
+                self.assertIn(b"Set-Cookie: __Host-gitgenie-login=", self.request("/login", host=authority))
+            self.assertIn(b"Set-Cookie: __Host-gitgenie-login=", self.request("/login", host=host, forwarded="https"))
+            self.assertIn(b"303 See Other", self.request("/logout", {"csrf": app.CSRF_TOKEN},
+                                                        cookie="gitgenie-lan=" + token, host=host, peer=peer))
+            self.assertIn(b"Location: /login", self.request(cookie="gitgenie-lan=" + token, host=host, peer=peer))
+        self.assertIn(b"403 LAN HTTP", self.request(host=host, peer=peer))
 
     def test_settings_and_password_rotation(self):
         self.request("/setup", self.fields)

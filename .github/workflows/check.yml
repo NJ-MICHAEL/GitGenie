@@ -42,6 +42,9 @@ jobs:
   browser:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    strategy:
+      matrix:
+        mode: [loopback, lan]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -50,11 +53,20 @@ jobs:
       - run: python -m pip install playwright==1.51.0
       - run: python -m playwright install chromium
       - name: Build and launch a clean isolated container
+        env:
+          MODE: ${{ matrix.mode }}
         run: |
+          export HOST_IP=127.0.0.1 GITGENIE_ALLOW_LAN_HTTP=false
+          if [ "$MODE" = lan ]; then
+            HOST_IP=$(hostname -I | tr ' ' '\n' | grep -E '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)' | head -1)
+            test -n "$HOST_IP"
+            export GITGENIE_ALLOW_LAN_HTTP=true
+          fi
+          echo "GITGENIE_TEST_LAN=$GITGENIE_ALLOW_LAN_HTTP" >> "$GITHUB_ENV"
           docker compose -p gitgenie-browser build
           docker compose -p gitgenie-browser run --rm -d --service-ports --name gitgenie-browser-check --entrypoint python gitgenie -c 'import app; app.setup.check_github = lambda user, token: None; app.worker = lambda: None; app.main()'
           for attempt in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:8789/health; then break; fi
+            if curl -fsS http://$HOST_IP:8789/health; then break; fi
             sleep 1
           done
           echo
@@ -62,7 +74,7 @@ jobs:
           test -n "$code"
           echo "::add-mask::$code"
           echo "GITGENIE_TEST_CODE=$code" >> "$GITHUB_ENV"
-          echo "GITGENIE_TEST_URL=http://127.0.0.1:8789" >> "$GITHUB_ENV"
+          echo "GITGENIE_TEST_URL=http://$HOST_IP:8789" >> "$GITHUB_ENV"
       - run: PYTHONPATH=. python tests/browser_check.py
       - name: Clean up independent test container and volumes
         if: always()

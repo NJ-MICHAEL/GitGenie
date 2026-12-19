@@ -10,6 +10,8 @@ def exercise(url, code, pw):
     browser = pw.chromium.launch()
     page = browser.new_page()
     page.goto(url)
+    if os.getenv("GITGENIE_TEST_LAN") == "true":
+        expect(page.locator('[role="note"]')).to_contain_text("LAN HTTP is unencrypted")
     expect(page.locator("#repos")).to_be_hidden()
     page.fill("#code", "bad")
     page.fill("#user", "example")
@@ -35,6 +37,8 @@ def exercise(url, code, pw):
         print("Login diagnostic:", page.url, page.locator('[role="alert"]').all_text_contents(),
               [(c["name"], c["secure"]) for c in page.context.cookies()])
         raise
+    expected_cookie = "gitgenie-lan" if os.getenv("GITGENIE_TEST_LAN") == "true" else "gitgenie-loopback"
+    assert any(c["name"] == expected_cookie and not c["secure"] and c["httpOnly"] for c in page.context.cookies())
     for width in (375, 1280):
         page.set_viewport_size({"width": width, "height": 850})
         for key in ("unread", "closed", "all", "repos", "activity", "releases", "submitted", "incoming", "pulls", "open"):

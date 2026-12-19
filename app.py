@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import base64
 import hashlib
+import ipaddress
 from http.cookies import SimpleCookie, CookieError
 import re
 from pathlib import Path
@@ -27,6 +28,9 @@ PASSWORD_FILE = os.getenv("DESK_PASSWORD_FILE", "secrets/desk_password")
 AUTH = os.getenv("DESK_AUTH", "on")
 BIND = os.getenv("DESK_BIND", "127.0.0.1")
 PORT = int(os.getenv("DESK_PORT", "8789"))
+ALLOW_LAN_HTTP = os.getenv("GITGENIE_ALLOW_LAN_HTTP", "false").lower() == "true"
+LAN_NETWORKS = tuple(ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"))
+LAN_WARNING = "LAN HTTP is unencrypted. Use only on a trusted private network; HTTPS is recommended."
 
 
 SETTINGS = None
@@ -53,16 +57,16 @@ def cookie_header(name, token, age, secure=True):
     return f"{name}={token}; Path=/; Max-Age={age}; " + ("Secure; " if secure else "") + "HttpOnly; SameSite=Strict"
 
 
-def session_key(token):
-    return hashlib.sha256(token.encode()).hexdigest()
+def session_key(token, scope=SESSION_COOKIE):
+    return hashlib.sha256((scope + ":" + token).encode()).hexdigest()
 
 
-def valid_session(token):
+def valid_session(token, scope=SESSION_COOKIE):
     with SESSION_LOCK:
-        return bool(token and SESSIONS.get(session_key(token), 0) > time.monotonic())
+        return bool(token and SESSIONS.get(session_key(token, scope), 0) > time.monotonic())
 
 
-def start_session():
+def start_session(scope=SESSION_COOKIE):
     with SESSION_LOCK:
         current = time.monotonic()
         for key in list(SESSIONS):
@@ -71,7 +75,7 @@ def start_session():
         while len(SESSIONS) >= 128:
             del SESSIONS[min(SESSIONS, key=SESSIONS.get)]
         token = secrets.token_urlsafe(32)
-        SESSIONS[session_key(token)] = current + SESSION_TTL
+        SESSIONS[session_key(token, scope)] = current + SESSION_TTL
         return token
 
 
@@ -228,7 +232,7 @@ def fetch_comments(issue):
             url,
             headers={
                 "Authorization": "Bearer " + github_token(),
-                "User-Agent": "GitGenie/0.4.0",
+                "User-Agent": "GitGenie/0.4.1",
                 "Accept": "application/vnd.github+json",
                 "X-GitHub-Api-Version": "2022-11-28"
             }
@@ -685,7 +689,7 @@ def fetch_releases(repo):
         "?per_page=30",
         headers={
             "Authorization": "Bearer " + github_token(),
-            "User-Agent": "GitGenie/0.4.0",
+            "User-Agent": "GitGenie/0.4.1",
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28"
         }
@@ -960,7 +964,7 @@ def github_get(path, params):
     request = urllib.request.Request(
         "https://api.github.com" + path + "?" + urllib.parse.urlencode(params),
         headers={
-            "User-Agent": "GitGenie/0.4.0",
+            "User-Agent": "GitGenie/0.4.1",
             "Authorization": "Bearer " + github_token(),
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28"
@@ -1525,7 +1529,7 @@ def finish(page):
                  f"{INTERVAL // 60} min" if INTERVAL % 60 == 0 else f"{INTERVAL} s")
     page.append('</section></div>')
     page.append(
-        f'<footer>GitGenie v0.4.0 · Read-only GitHub access · '
+        f'<footer>GitGenie v0.4.1 · Read-only GitHub access · '
         f'Automatic sync every {frequency}'
         '</footer></main></body></html>'
     )
@@ -1559,21 +1563,61 @@ def form_page(title, content):
 
 
 class Handler(BaseHTTPRequestHandler):
-    def local_cookie_mode(self):
-        # Direct loopback or SSH tunnel. A reverse proxy should preserve Host
-        # and forward X-Forwarded-Proto; all proxied/non-loopback hosts use Secure cookies.
+    def forwarded_request(self):
+        # Proxies must preserve Host and set X-Forwarded-Proto.
+        return any(self.headers.get(name) for name in
+                   ("X-Forwarded-Proto", "Forwarded", "X-Forwarded-For", "X-Forwarded-Host"))
+
+    def lan_host(self):
+        host = self.headers.get("Host", "")
+        match = re.fullmatch(r"(?:([0-9.]+)|\[([0-9a-fA-F:]+)\])(?::[0-9]+)?", host)
+        if not match:
+            return False
+        try:
+            ip = ipaddress.ip_address(match.group(1) or match.group(2))
+        except ValueError:
+            return False
+        return any(ip in network for network in LAN_NETWORKS)
+
+    def lan_peer(self):
+        try:
+            ip = ipaddress.ip_address(self.client_address[0])
+            ip = getattr(ip, "ipv4_mapped", None) or ip
+        except ValueError:
+            return False
+        return ip.is_loopback or any(ip in network for network in LAN_NETWORKS)
+
+    def cookie_mode(self):
+        if self.forwarded_request():
+            return "secure"
         host = self.headers.get("Host", "").lower()
-        forwarded = self.headers.get("X-Forwarded-Proto", "") or self.headers.get("Forwarded", "")
-        return not forwarded and bool(re.fullmatch(r"(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]+)?", host))
+        if re.fullmatch(r"(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]+)?", host) and self.lan_peer():
+            return "loopback"
+        if ALLOW_LAN_HTTP and self.lan_host() and self.lan_peer():
+            return "lan"
+        return "secure"
+
+    def allow_request(self):
+        if not self.forwarded_request() and self.lan_host() and self.cookie_mode() != "lan":
+            self.send_error(403, "LAN HTTP is disabled. Use HTTPS or enable LAN HTTP explicitly.")
+            return False
+        return True
 
     def cookie_name(self, name):
-        return name.removeprefix("__Host-") + "-loopback" if self.local_cookie_mode() else name
+        mode = self.cookie_mode()
+        return name if mode == "secure" else name.removeprefix("__Host-") + "-" + mode
+
+    def lan_warning(self):
+        return f'<p class="warning" role="note">{LAN_WARNING}</p>' if self.cookie_mode() == "lan" else ""
+
+    def has_session(self):
+        return valid_session(self.cookie(SESSION_COOKIE), self.cookie_name(SESSION_COOKIE))
 
     def cookie(self, name):
         return cookie_value(self.headers.get("Cookie", ""), self.cookie_name(name))
 
     def set_cookie(self, name, token, age):
-        return cookie_header(self.cookie_name(name), token, age, secure=not self.local_cookie_mode())
+        return cookie_header(self.cookie_name(name), token, age, secure=self.cookie_mode() == "secure")
 
     def redirect(self, location, cookies=()):
         self.send_response(303)
@@ -1586,7 +1630,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def authorized(self):
         if SETTINGS is not None:
-            if valid_session(self.cookie(SESSION_COOKIE)):
+            if self.has_session():
                 return True
             if self.command == "GET":
                 self.redirect("/login")
@@ -1604,7 +1648,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def login_page(self, message="", status=200):
         nonce = secrets.token_urlsafe(32)
-        content = (f'<h2>Sign in</h2><div class="warning" role="alert">{escape(message)}</div>'
+        content = (self.lan_warning() + f'<h2>Sign in</h2><div class="warning" role="alert">{escape(message)}</div>'
                    '<form method="post" action="/login">'
                    f'<input type="hidden" name="nonce" value="{nonce}">'
                    '<label for="username">Username</label><input id="username" name="username" value="admin" autocomplete="username" required maxlength="40">'
@@ -1619,12 +1663,12 @@ class Handler(BaseHTTPRequestHandler):
         nonce = self.cookie(LOGIN_COOKIE)
         submitted = fields.get("nonce", [""])[0]
         if not nonce or not secrets.compare_digest(nonce.encode(), submitted.encode()):
-            self.login_page("Sign-in form expired. Use HTTPS or localhost through an SSH tunnel and try again.", 403)
+            self.login_page("Sign-in form expired. Use HTTPS, localhost, or explicitly enabled LAN HTTP and try again.", 403)
             return
         with SESSION_LOCK:
             result = verify_login(fields.get("username", [""])[0], fields.get("password", [""])[0])
             if result == "ok":
-                token = start_session()
+                token = start_session(self.cookie_name(SESSION_COOKIE))
                 self.redirect("/", [self.set_cookie(SESSION_COOKIE, token, SESSION_TTL),
                                     self.set_cookie(LOGIN_COOKIE, "", 0)])
             else:
@@ -1635,7 +1679,7 @@ class Handler(BaseHTTPRequestHandler):
         settings = SETTINGS
         options = "".join(f'<option value="{seconds}"' + (' selected' if settings["interval"] == seconds else '') +
                           f'>{label}</option>' for seconds, label in [(1800,"Every 30 minutes"),(3600,"Every hour"),(14400,"Every 4 hours"),(43200,"Every 12 hours"),(86400,"Daily")])
-        content = (f'<a href="/">← Dashboard</a><h2>Settings</h2><div class="warning" role="status">{escape(message)}</div>'
+        content = (self.lan_warning() + f'<a href="/">← Dashboard</a><h2>Settings</h2><div class="warning" role="status">{escape(message)}</div>'
                    f'<p>GitHub account: <strong>@{escape(settings["user"])}</strong></p>'
                    '<form method="post" action="/settings">'
                    f'<input type="hidden" name="csrf" value="{CSRF_TOKEN}">'
@@ -1655,7 +1699,7 @@ class Handler(BaseHTTPRequestHandler):
     def change_settings(self, fields):
         global SETTINGS, INTERVAL, CSRF_TOKEN
         with SESSION_LOCK:
-            if not valid_session(self.cookie(SESSION_COOKIE)):
+            if not self.has_session():
                 self.send_error(401, "Sign in first")
                 return
             result = verify_login("admin", fields.get("current_password", [""])[0])
@@ -1695,7 +1739,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def setup_page(self, message=""):
         html = (setup.ROOT / "setup.html").read_text().replace("{{CSS}}", CSS)
-        html = html.replace("{{CSRF}}", CSRF_TOKEN).replace("{{ERROR}}", escape(message))
+        html = html.replace("{{LAN_WARNING}}", self.lan_warning()).replace("{{CSRF}}", CSRF_TOKEN).replace("{{ERROR}}", escape(message))
         self.respond(html.encode(), "text/html; charset=utf-8")
 
     def finish_setup(self, fields):
@@ -1725,6 +1769,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         url = urllib.parse.urlparse(self.path)
+        if url.path not in ("/health", "/icon.svg", "/favicon.ico") and not self.allow_request():
+            return
 
         if url.path == "/icon.svg":
             self.respond(APP_ICON, "image/svg+xml")
@@ -1742,7 +1788,7 @@ class Handler(BaseHTTPRequestHandler):
         elif PENDING:
             self.send_error(404)
         elif url.path == "/login" and SETTINGS is not None:
-            if valid_session(self.cookie(SESSION_COOKIE)):
+            if self.has_session():
                 self.redirect("/")
             else:
                 self.login_page()
@@ -1759,6 +1805,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404)
 
     def do_POST(self):
+        if not self.allow_request():
+            return
         if self.path == "/setup":
             if not PENDING:
                 self.send_error(409)
@@ -1816,7 +1864,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path == "/logout" and SETTINGS is not None:
             with SESSION_LOCK:
-                SESSIONS.pop(session_key(self.cookie(SESSION_COOKIE)), None)
+                SESSIONS.pop(session_key(self.cookie(SESSION_COOKIE), self.cookie_name(SESSION_COOKIE)), None)
             self.redirect("/login", [self.set_cookie(SESSION_COOKIE, "", 0)])
             return
         if self.path in ("/login", "/settings", "/logout"):

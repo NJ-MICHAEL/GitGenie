@@ -25,11 +25,24 @@ docker compose logs gitgenie
 
 The first successful scan marks historical replies and releases as read. Check the last sync and warnings in the header. The health endpoint only confirms the web service responds.
 
-For a remote Docker host, run `ssh -N -L 8789:127.0.0.1:8789 user@host` on your computer, replacing user and host with your SSH login. Open the same local URL. Keep the default loopback binding. Use a trusted HTTPS reverse proxy outside the host, or the loopback SSH tunnel above. For HTTPS, configure the reverse proxy to preserve the original Host and forward X-Forwarded-Proto. Direct HTTP on a LAN address is unsupported. Anyone with the latest code and access to an unconfigured instance can set it up. A restart before setup generates a new code.
+For a remote Docker host, run `ssh -N -L 8789:127.0.0.1:8789 user@host` on your computer, replacing user and host with your SSH login. Open the same local URL. Keep the default loopback binding. Use a trusted HTTPS reverse proxy outside the host, or the loopback SSH tunnel above. For HTTPS, configure the reverse proxy to preserve the original Host and forward X-Forwarded-Proto. Anyone with the latest code and access to an unconfigured instance can set it up. A restart before setup generates a new code.
+
+## Optional LAN HTTP access
+
+The default is localhost only. To use plain HTTP from another device on a trusted local network, create a `.env` file alongside `compose.yaml`:
+
+```dotenv
+HOST_IP=192.168.1.50
+GITGENIE_ALLOW_LAN_HTTP=true
+```
+
+Replace the example IP with your server's private LAN address. Recreate the container with `docker compose up -d --build`, then open `http://192.168.1.50:8789` using your actual IP. In CasaOS, set the published port's host IP to your LAN address and set the container environment variable `GITGENIE_ALLOW_LAN_HTTP=true`. Use a private IP literal rather than a DNS name for HTTP. HTTPS reverse proxies continue to use Secure cookies.
+
+**Warning:** HTTP sends credentials, setup tokens and session traffic without encryption. Only enable it on a trusted private network. Restrict the published port with your firewall, never forward it from the Internet, and disable LAN HTTP when using an HTTPS reverse proxy instead. IP checks are not a substitute for a firewall. To disable LAN HTTP, remove the setting or set it to `false` and restore the localhost port binding.
 
 ## Sign-in and settings
 
-Sign in as `admin` with the existing dashboard password. Session cookies are host-only, HttpOnly and SameSite=Strict, and Secure for HTTPS/non-loopback hosts. Direct localhost or loopback SSH-tunnel access uses separate local-only cookie names for HTTP compatibility; sessions expire after 12 hours or a container restart. Five failed sign-in attempts within one minute temporarily throttle further attempts. Sign out to end your session. Settings requires your current password to make changes. Change the sync interval, additional release repositories, repository exclusions, GitHub token or password. The old token is never displayed. Changing the dashboard password invalidates every session. GitHub account changes require a fresh database.
+Sign in as `admin` with the existing dashboard password. Session cookies are host-only, HttpOnly and SameSite=Strict, and Secure for HTTPS. Localhost and optional LAN HTTP use separate cookies and session scopes; sessions expire after 12 hours or a container restart. Five failed sign-in attempts within one minute temporarily throttle further attempts. Sign out to end your session. Settings requires your current password to make changes. Change the sync interval, additional release repositories, repository exclusions, GitHub token or password. The old token is never displayed. Changing the dashboard password invalidates every session. GitHub account changes require a fresh database.
 
 ## Storage and recovery
 

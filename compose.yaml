@@ -4,6 +4,7 @@ services:
     build: .
     image: gitgenie:dev
     environment:
+      GITGENIE_ALLOW_LAN_HTTP: "${GITGENIE_ALLOW_LAN_HTTP:-false}"
       LEGACY_USER: "${GITHUB_USER:-}"
     ports:
       - "${HOST_IP:-127.0.0.1}:${HOST_PORT:-8789}:8789"

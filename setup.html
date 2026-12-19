@@ -37,6 +37,7 @@ li{font-size:12px;gap:4px}li b{width:20px;height:20px;font-size:11px}main{paddin
 <ol><li aria-current="step"><b>1</b>GitHub</li><li><b>2</b>Tracking</li><li><b>3</b>Sign-in</li></ol></aside>
 <form method="post" action="/setup">
 <input name="csrf" type="hidden" value="{{CSRF}}">
+{{LAN_WARNING}}
 <div class="warning" id="error" role="alert">{{ERROR}}</div>
 <section>
 <h1 tabindex="-1">Connect GitHub</h1>
