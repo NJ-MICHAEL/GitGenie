@@ -46,7 +46,7 @@ def check_github(user, token):
     try:
         for path in ("/user", "/users/" + user):
             request = urllib.request.Request("https://api.github.com" + path, headers={
-                "Authorization": "Bearer " + token, "User-Agent": "GenieDesk",
+                "Authorization": "Bearer " + token, "User-Agent": "GitGenie",
                 "Accept": "application/vnd.github+json"
             })
             with api.open(request, timeout=10) as response:

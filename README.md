@@ -1,6 +1,6 @@
-<img src="icon.svg" alt="GenieDesk jeweled bottle" width="96">
+<img src="icon.svg" alt="GitGenie jeweled bottle" width="96">
 
-# GenieDesk
+# GitGenie
 
 A self-hosted inbox for your public GitHub issues. Find unread replies, see which issues closed or reopened, and follow releases across repositories. Reading an update here changes only your local dashboard.
 
@@ -10,7 +10,7 @@ From the project folder on a machine with Docker Compose v2, run
 
 ```sh
 docker compose up -d --build
-docker compose logs geniedesk
+docker compose logs gitgenie
 ```
 
 1. Open http://127.0.0.1:8789 on the Docker host. Enter the latest setup code from the logs, your GitHub username and a [fine-grained token](https://github.com/settings/personal-access-tokens/new) with public read-only access. Keep the token and setup code private.
@@ -20,6 +20,10 @@ docker compose logs geniedesk
 The first successful scan marks historical replies and releases as read. Check the last sync and warnings in the header. The health endpoint only confirms the web service responds.
 
 For a remote Docker host, run `ssh -N -L 8789:127.0.0.1:8789 user@host` on your computer, replacing user and host with your SSH login. Open the same local URL. Keep the default loopback binding. HTTP Basic authentication needs an encrypted tunnel or HTTPS outside the host. Anyone with the latest code and access to an unconfigured instance can set it up. A restart before setup generates a new code.
+
+## Upgrading from GenieDesk
+
+GitGenie was previously named GenieDesk. The database filename is deliberately unchanged for compatibility. Keep both database and configuration volumes when upgrading. An existing browser-configured Compose project must keep its original project name or explicitly map its existing volumes. Stop the old service before starting the renamed service on the same port.
 
 ## Existing installations using configure.py
 

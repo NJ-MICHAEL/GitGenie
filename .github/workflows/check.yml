@@ -1,4 +1,4 @@
-name: Check GenieDesk
+name: Check GitGenie
 on: [push, pull_request]
 permissions:
   contents: read

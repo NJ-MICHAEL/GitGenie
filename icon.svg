@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 128 128" width="512" height="512" role="img" aria-labelledby="title">
-  <title id="title">GenieDesk — painted purple bottle with a curl of pink smoke</title>
+  <title id="title">GitGenie — painted purple bottle with a curl of pink smoke</title>
   <defs>
     <radialGradient id="night" cx=".5" cy=".48" r=".68">
       <stop stop-color="#672467"/><stop offset=".66" stop-color="#2c134b"/><stop offset="1" stop-color="#120e2d"/>

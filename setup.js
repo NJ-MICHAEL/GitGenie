@@ -46,7 +46,7 @@ form.onsubmit = async event => {
     show(error.includes('repository') ? 1 : error.includes('password') ? 2 : 0);
     message.textContent = error;
   } catch {
-    message.textContent = 'Connection interrupted. Check GenieDesk and try again.';
+    message.textContent = 'Connection interrupted. Check GitGenie and try again.';
   } finally {
     back.disabled = next.disabled = false;
     show(current, false);

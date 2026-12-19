@@ -1,8 +1,8 @@
-name: geniedesk
+name: gitgenie
 services:
-  geniedesk:
+  gitgenie:
     build: .
-    image: geniedesk:dev
+    image: gitgenie:dev
     environment:
       LEGACY_USER: "${GITHUB_USER:-}"
     ports:

@@ -167,7 +167,7 @@ def fetch_comments(issue):
             url,
             headers={
                 "Authorization": "Bearer " + github_token(),
-                "User-Agent": "GenieDesk/0.2.0-dev",
+                "User-Agent": "GitGenie/0.2.0-dev",
                 "Accept": "application/vnd.github+json",
                 "X-GitHub-Api-Version": "2022-11-28"
             }
@@ -611,7 +611,7 @@ def fetch_releases(repo):
         "?per_page=30",
         headers={
             "Authorization": "Bearer " + github_token(),
-            "User-Agent": "GenieDesk/0.2.0-dev",
+            "User-Agent": "GitGenie/0.2.0-dev",
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28"
         }
@@ -909,7 +909,7 @@ def synchronize():
         request = urllib.request.Request(
             "https://api.github.com/search/issues?" + query,
             headers={
-                "User-Agent": "GenieDesk/0.2.0-dev",
+                "User-Agent": "GitGenie/0.2.0-dev",
                 "Authorization": "Bearer " + github_token(),
                 "Accept": "application/vnd.github+json",
                 "X-GitHub-Api-Version": "2022-11-28"
@@ -1223,9 +1223,9 @@ def render(params):
         '<meta name="viewport" content="width=device-width,initial-scale=1">',
         ('<meta http-equiv="refresh" content="3">' if active else ''),
         '<link rel="icon" type="image/svg+xml" href="/icon.svg?v=3">',
-        '<title>GenieDesk</title><style>', CSS,
+        '<title>GitGenie</title><style>', CSS,
         '</style></head><body><main>',
-        '<header><div class="brand"><img src="/icon.svg?v=3" alt=""><div><h1>Genie<span>Desk</span></h1>',
+        '<header><div class="brand"><img src="/icon.svg?v=3" alt=""><div><h1>Git<span>Genie</span></h1>',
         f'<small>@{escape(USER)}</small></div></div>',
         '<div class="syncbar"><div>',
         f'<strong>{escape(sync_state) if active else "Sync warning" if cache.get("error") else "Last sync"}</strong>',
@@ -1394,7 +1394,7 @@ def finish(page):
                  f"{INTERVAL // 60} min" if INTERVAL % 60 == 0 else f"{INTERVAL} s")
     page.append('</section></div>')
     page.append(
-        f'<footer>GenieDesk v0.2.0-dev · Read-only GitHub access · '
+        f'<footer>GitGenie v0.2.0-dev · Read-only GitHub access · '
         f'Automatic sync every {frequency}'
         '</footer></main></body></html>'
     )
@@ -1411,7 +1411,7 @@ class Handler(BaseHTTPRequestHandler):
         elif self.legacy_login():
             return True
         self.send_response(401)
-        self.send_header("WWW-Authenticate", 'Basic realm="GenieDesk", charset="UTF-8"')
+        self.send_header("WWW-Authenticate", 'Basic realm="GitGenie", charset="UTF-8"')
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", "0")
         self.end_headers()
@@ -1646,7 +1646,7 @@ def bootstrap():
         raise RuntimeError("Existing data found. Restore your configuration or use compose.legacy.yaml.")
     else:
         PENDING = True
-        print(f"GenieDesk setup code: {setup.CODE}", flush=True)
+        print(f"GitGenie setup code: {setup.CODE}", flush=True)
 
 
 def main():
@@ -1654,7 +1654,7 @@ def main():
     with ThreadingHTTPServer((BIND, PORT), Handler) as server:
         if not PENDING:
             threading.Thread(target=worker, daemon=True).start()
-        print(f"GenieDesk listening on port {PORT}", flush=True)
+        print(f"GitGenie listening on port {PORT}", flush=True)
         server.serve_forever()
 
 

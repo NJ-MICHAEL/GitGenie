@@ -1,8 +1,9 @@
+# Preserve the original project and service names for pre-wizard upgrades.
 name: geniedesk
 services:
   geniedesk:
     build: .
-    image: geniedesk:dev
+    image: gitgenie:dev
     environment:
       GITHUB_USER: "${GITHUB_USER:?Run python3 configure.py first}"
       EXTRA_RELEASE_REPOS: "${EXTRA_RELEASE_REPOS:-}"
