@@ -13,7 +13,7 @@ Your public, personally owned repositories now appear automatically, even when t
 On a machine with Git and Docker Compose v2, download the source and build it:
 
 ```sh
-git clone https://github.com/njmike73/GitGenie.git
+git clone https://github.com/NJ-MICHAEL/GitGenie.git
 cd GitGenie
 docker compose up -d --build
 docker compose logs gitgenie
