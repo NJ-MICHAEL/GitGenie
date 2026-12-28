@@ -2,6 +2,8 @@
 
 # GitGenie
 
+Current stable release: [v1.4.1](https://github.com/NJ-MICHAEL/GitGenie/releases/tag/v1.4.1).
+
 A self-hosted inbox for your public GitHub issues and repositories. Find unread replies, see which issues closed or reopened, and follow releases across repositories. Reading an update here changes only your local dashboard.
 
 ## Maintainer dashboard

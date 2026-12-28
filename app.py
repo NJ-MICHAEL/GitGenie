@@ -232,7 +232,7 @@ def fetch_comments(issue):
             url,
             headers={
                 "Authorization": "Bearer " + github_token(),
-                "User-Agent": "GitGenie/0.4.1",
+                "User-Agent": "GitGenie/1.4.1",
                 "Accept": "application/vnd.github+json",
                 "X-GitHub-Api-Version": "2022-11-28"
             }
@@ -689,7 +689,7 @@ def fetch_releases(repo):
         "?per_page=30",
         headers={
             "Authorization": "Bearer " + github_token(),
-            "User-Agent": "GitGenie/0.4.1",
+            "User-Agent": "GitGenie/1.4.1",
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28"
         }
@@ -964,7 +964,7 @@ def github_get(path, params):
     request = urllib.request.Request(
         "https://api.github.com" + path + "?" + urllib.parse.urlencode(params),
         headers={
-            "User-Agent": "GitGenie/0.4.1",
+            "User-Agent": "GitGenie/1.4.1",
             "Authorization": "Bearer " + github_token(),
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28"
@@ -1529,7 +1529,7 @@ def finish(page):
                  f"{INTERVAL // 60} min" if INTERVAL % 60 == 0 else f"{INTERVAL} s")
     page.append('</section></div>')
     page.append(
-        f'<footer>GitGenie v0.4.1 · Read-only GitHub access · '
+        f'<footer>GitGenie v1.4.1 · Read-only GitHub access · '
         f'Automatic sync every {frequency}'
         '</footer></main></body></html>'
     )
